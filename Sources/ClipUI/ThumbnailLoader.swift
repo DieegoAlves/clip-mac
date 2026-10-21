@@ -74,10 +74,12 @@ public final class ThumbnailLoader: @unchecked Sendable {
         if let hit = memory.object(forKey: key as NSString) { return hit }
 
         var result: Thumbnail?
-        if let data = disk.data(for: key) { result = Self.decodeStored(data) }
+        if let data = disk.data(for: key) { result = Self.decodeStored(data, meta: disk.meta(for: key)) }
         if result == nil {
             result = await generate(for: item)
-            if let r = result, let jpeg = Self.encodeJPEG(r) { disk.store(jpeg, for: key) }
+            if let r = result, let jpeg = Self.encodeJPEG(r) {
+                disk.store(jpeg, for: key, meta: r.originalPixels.map { "\(Int($0.width))x\(Int($0.height))" })
+            }
         }
         guard let result else {
             failedLock.withLock { _ = failed.insert(key) }
@@ -200,7 +202,7 @@ public final class ThumbnailLoader: @unchecked Sendable {
         return Thumbnail(image: cg, originalPixels: nil)
     }
 
-    /// JPEG ~0,7 sobre fundo branco (transparência vira branco); dimensões originais vão no Exif.
+    /// JPEG ~0,7 sobre fundo branco (transparência vira branco).
     static func encodeJPEG(_ t: Thumbnail) -> Data? {
         let cg = t.image
         guard let ctx = CGContext(data: nil, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: 0,
@@ -212,29 +214,22 @@ public final class ThumbnailLoader: @unchecked Sendable {
         guard let flat = ctx.makeImage() else { return nil }
         let data = NSMutableData()
         guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
-        var props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.7]
-        if let o = t.originalPixels {
-            props[kCGImagePropertyExifDictionary] = [kCGImagePropertyExifPixelXDimension: Int(o.width),
-                                                     kCGImagePropertyExifPixelYDimension: Int(o.height)]
-        }
+        let props: [CFString: Any] = [kCGImageDestinationLossyCompressionQuality: 0.7]
         CGImageDestinationAddImage(dest, flat, props as CFDictionary)
         return CGImageDestinationFinalize(dest) ? data as Data : nil
     }
 
-    static func decodeStored(_ data: Data) -> Thumbnail? {
+    static func decodeStored(_ data: Data, meta: String? = nil) -> Thumbnail? {
         guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               let cg = CGImageSourceCreateImageAtIndex(src, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         else { return nil }
         var original: CGSize?
-        if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-           let exif = props[kCGImagePropertyExifDictionary] as? [CFString: Any],
-           let w = exif[kCGImagePropertyExifPixelXDimension] as? Int, let h = exif[kCGImagePropertyExifPixelYDimension] as? Int {
+        if let parts = meta?.split(separator: "x"), parts.count == 2, let w = Int(parts[0]), let h = Int(parts[1]) {
             original = CGSize(width: w, height: h)
         }
         return Thumbnail(image: cg, originalPixels: original)
     }
 }
-
 /// Ícone do app de origem (32 pt), em cache pequeno.
 @MainActor
 public enum AppIcons {

@@ -27,8 +27,14 @@ public final class ThumbnailStore: @unchecked Sendable {
         return d
     }
 
-    public func store(_ data: Data, for key: String) {
+    /// Metadado minúsculo ao lado do JPEG (ex.: dimensões do original "w×h"); removido junto com ele.
+    public func meta(for key: String) -> String? {
+        try? String(contentsOf: root.appendingPathComponent(key + ".meta"), encoding: .utf8)
+    }
+
+    public func store(_ data: Data, for key: String, meta: String? = nil) {
         try? data.write(to: url(for: key), options: .atomic)
+        if let meta { try? meta.write(to: root.appendingPathComponent(key + ".meta"), atomically: true, encoding: .utf8) }
         lock.lock()
         writesSinceTrim += 1
         let due = writesSinceTrim >= 32
@@ -50,6 +56,7 @@ public final class ThumbnailStore: @unchecked Sendable {
         list.sort { $0.date < $1.date }
         for e in list where total > target {
             try? fm.removeItem(at: e.url)
+            try? fm.removeItem(at: e.url.deletingPathExtension().appendingPathExtension("meta"))
             total -= e.size
         }
     }
