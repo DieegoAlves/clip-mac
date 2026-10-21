@@ -47,7 +47,7 @@ public enum ClipBuilder {
         return truncateUTF8(text, maxBytes: previewByteLimit)
     }
 
-    static func truncateUTF8(_ s: String, maxBytes: Int) -> String {
+    public static func truncateUTF8(_ s: String, maxBytes: Int) -> String {
         guard s.utf8.count > maxBytes else { return s }
         var out = ""
         var bytes = 0

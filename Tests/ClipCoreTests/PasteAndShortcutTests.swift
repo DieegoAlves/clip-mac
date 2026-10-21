@@ -57,3 +57,26 @@ struct KeyShortcutTests {
         #expect(KeyShortcut(stored: "lixo") == nil)
     }
 }
+
+@Suite("TextHeuristics")
+struct TextHeuristicsTests {
+    @Test func detectsCodeButNotProse() {
+        #expect(TextHeuristics.looksLikeCode("func f() {\n    let x = 1\n    return x\n}"))
+        #expect(TextHeuristics.looksLikeCode("<div class=\"a\">oi</div>"))
+        #expect(!TextHeuristics.looksLikeCode("Receita de bolo de cenoura.\nMisture tudo e asse por 40 minutos."))
+        #expect(!TextHeuristics.looksLikeCode("olá"))
+    }
+
+    @Test func stripHTMLKeepsVisibleTextOnly() {
+        #expect(TextHeuristics.stripHTML("<p>Olá <b>mundo</b>&nbsp;&amp; cia</p>") == "Olá mundo & cia")
+        #expect(TextHeuristics.stripHTML("<br><hr>") == nil)
+    }
+
+    @Test func hexColorParsesShortAndLongForms() throws {
+        let c = try #require(TextHeuristics.hexColor("#f80"))
+        #expect(abs(c.r - 1) < 0.001 && abs(c.g - 0.533) < 0.01 && c.b == 0 && c.a == 1)
+        #expect(TextHeuristics.hexColor("#11223344")?.a == 0x44 / 255.0)
+        #expect(TextHeuristics.hexColor("123456") == nil)
+        #expect(TextHeuristics.hexColor("#12") == nil)
+    }
+}
