@@ -35,8 +35,14 @@ case "pdf":
     item.setData(data, forType: .pdf)
     pb.clearContents(); pb.writeObjects([item])
 case "file":
-    let urls = rest.map { URL(fileURLWithPath: $0) as NSURL }
-    pb.clearContents(); pb.writeObjects(urls)
+    // Um item por arquivo com public.file-url escrito de forma EAGER (como o Finder faz): escrever
+    // NSURL via writeObjects deixa o dado "prometido" ao processo, e ele some quando este script sai.
+    let items = rest.map { path -> NSPasteboardItem in
+        let item = NSPasteboardItem()
+        item.setString(URL(fileURLWithPath: path).absoluteString, forType: .fileURL)
+        return item
+    }
+    pb.clearContents(); pb.writeObjects(items)
 case "concealed", "transient":
     let item = NSPasteboardItem()
     item.setString(rest.first ?? "segredo", forType: .string)
@@ -47,6 +53,15 @@ case "custom":
     item.setData(Data([0xCA, 0xFE, 0xBA, 0xBE, 1, 2, 3]), forType: type("com.vendor.demo-proprietary"))
     item.setString("fallback legível", forType: .string)
     pb.clearContents(); pb.writeObjects([item])
+case "blob":   // blob <MB>: representação proprietária grande (teste de RAM/limite de tamanho)
+    let mb = Int(rest.first ?? "50") ?? 50
+    var bytes = [UInt8](repeating: 0, count: mb * 1024 * 1024)
+    for i in stride(from: 0, to: bytes.count, by: 4093) { bytes[i] = UInt8(truncatingIfNeeded: i >> 7) }
+    let item = NSPasteboardItem()
+    item.setData(Data(bytes), forType: type("com.vendor.big-blob"))
+    pb.clearContents(); pb.writeObjects([item])
+case "access":
+    if #available(macOS 15.4, *) { print("accessBehavior (deste processo): \(pb.accessBehavior.rawValue)  [0 default, 1 ask, 2 alwaysAllow, 3 alwaysDeny]") }
 case "dump":
     for (i, item) in (pb.pasteboardItems ?? []).enumerated() {
         for t in item.types { print("item \(i)  \(t.rawValue)  \(item.data(forType: t)?.count ?? -1) bytes") }
