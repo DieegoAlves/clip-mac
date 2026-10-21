@@ -26,6 +26,8 @@ let package = Package(
         .library(name: "ClipCore", targets: ["ClipCore"]),
         .library(name: "ClipStorage", targets: ["ClipStorage"]),
         .library(name: "ClipCapture", targets: ["ClipCapture"]),
+        .library(name: "ClipPaste", targets: ["ClipPaste"]),
+        .library(name: "ClipUI", targets: ["ClipUI"]),
     ],
     targets: [
         // Domínio puro: modelos, detecção de kind, hash, regras de privacidade (sem UI, sem I/O).
@@ -34,10 +36,16 @@ let package = Package(
         .target(name: "ClipStorage", dependencies: ["ClipCore"]),
         // Monitor do NSPasteboard, leitura de snapshots, PrivacyFilter, escrita (recolar).
         .target(name: "ClipCapture", dependencies: ["ClipCore", "ClipStorage"]),
+        // Colar no app ativo (PasteService + CGEvent), Acessibilidade, atalho global Carbon.
+        .target(name: "ClipPaste", dependencies: ["ClipCore", "ClipStorage", "ClipCapture"]),
+        // Painel flutuante não-ativante (NSPanel + SwiftUI), cards virtualizados, thumbnails, Ajustes.
+        .target(name: "ClipUI", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste"]),
         // App de menu bar (LSUIElement).
-        .executableTarget(name: "Clip", dependencies: ["ClipCore", "ClipStorage", "ClipCapture"]),
+        .executableTarget(name: "Clip", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste", "ClipUI"]),
         .testTarget(name: "ClipCoreTests", dependencies: ["ClipCore"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
         .testTarget(name: "ClipStorageTests", dependencies: ["ClipCore", "ClipStorage"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
+        .testTarget(name: "ClipPasteTests", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
+        .testTarget(name: "ClipUITests", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste", "ClipUI"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
         .testTarget(name: "ClipCaptureTests", dependencies: ["ClipCore", "ClipStorage", "ClipCapture"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
     ]
 )
