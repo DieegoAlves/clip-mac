@@ -1,0 +1,26 @@
+── 1. texto
+── 2. imagem (public.tiff/png)
+── 3. PDF (com.adobe.pdf)
+── 4. .docx como arquivo (public.file-url)
+── 5. html + texto (como o Safari)
+── 6. tipo proprietário
+── 7a. CONCEALED (senha) — não pode entrar
+── 7b. TRANSIENT — não pode entrar
+── 8. texto repetido (dedup: sobe o existente, use_count 2)
+══ itens no banco (0 antes → 6 agora; esperado +6: text, image, pdf, document, richText, proprietário; o 8º é dedup e não cria item)
+id        kind      app          primary_uti                  arquivo                    usos  bytes   utis
+--------  --------  -----------  ---------------------------  -------------------------  ----  ------  ----
+EE143DB6  text      loginwindow  public.utf8-plain-text                                  2     53      1   
+C190ED9C  image     loginwindow  public.tiff                                             1     265566  1   
+96AFA69F  pdf       loginwindow  com.adobe.pdf                                           1     11886   1   
+25BBD0C9  document  loginwindow  public.file-url              Relatorio-Anual-Clip.docx  1     96      1   
+1C28838D  richText  loginwindow  public.html                                             1     41      2   
+6FE74128  text      loginwindow  com.vendor.demo-proprietary                             1     24      2   
+══ busca FTS5
+kind      achado                   
+--------  -------------------------
+document  Relatorio-Anual-Clip.docx
+kind  achado                        
+----  ------------------------------
+text  Receita de bolo de cenoura com
+══ privacidade: arquivos do banco/blobs contendo a senha/token = 0 (esperado 0)

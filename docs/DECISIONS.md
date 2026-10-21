@@ -122,7 +122,7 @@ três triggers de sincronia. WAL + `synchronous=NORMAL`.
   cards na F2 (o scope desta etapa não tem painel; os metadados `fileName`/`sourceName`/`previewText`
   já estão indexados no FTS5).
 - Leitura de *promises* (`NSFilePromiseProvider`) com timeout e streaming de hash em blocos de 64 KB:
-  hoje `NSPasteboardItem.data(forType:)` materializa o dado inteiro (teto de 200 MB por item via política).
+  hoje `NSPasteboardItem.data(forType:)` materializa o dado inteiro (teto de 200 MB por item via política) e o AppKit retém ~2× o tamanho do item em cache (medido: item de 50 MB → footprint 13→113 MB, ver SPIKE seção 2) — o critério 5d NÃO passa para itens grandes.
   Revisitar antes da F2 com o teste de 50 MB (critério 5d).
 - Interruptores por tipo existem na política (`CapturePolicy`) e em `defaults`
   (`disabledKinds`, `captureUniversal`), ainda sem UI de Configurações.
@@ -130,7 +130,7 @@ três triggers de sincronia. WAL + `synchronous=NORMAL`.
 
 ## D-11 — Privacidade de leitura do pasteboard (macOS 15.4+/26) — risco R1
 
-Resultado do spike no macOS 26.6.2 em `docs/SPIKE-F0-polling.md` (seção "R1").
+Leitura em segundo plano funcionou sem bloqueio no macOS 26.6.2, mas só foi verificada com a sessão **bloqueada** — reverificar desbloqueada. Detalhes em `docs/SPIKE-F0-polling.md` (seção 3).
 
 ## D-12 — Ambiente: Xcode.app apareceu no meio da sessão
 

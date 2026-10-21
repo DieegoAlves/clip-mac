@@ -1,0 +1,5 @@
+janela: 857 s, 39 amostras
+footprint MB: início 13.49  fim 13.91  mín 13.42  máx 13.91  Δ +0.42
+CPU média (Δcputime/Δparede): 0.0210 %  (cputime 0.18 s em 857 s)
+top %CPU médio das amostras: 0.00   wakeups ociosos/s médio: 0.00
+CSV: docs/perf/idle-soak-1.csv
