@@ -52,9 +52,14 @@ public final class ClipboardMonitor: @unchecked Sendable {
         self.lastChangeCount = pasteboard.changeCount
     }
 
+    /// Lido na main (NSWorkspace é orientado à main thread): uma leitura de propriedade por cópia
+    /// detectada, custo desprezível. Com a sessão bloqueada o app da frente é `loginwindow`.
     public static let frontmostApp: @Sendable () -> SourceApp = {
-        let app = NSWorkspace.shared.frontmostApplication
-        return SourceApp(bundleID: app?.bundleIdentifier, name: app?.localizedName)
+        func read() -> SourceApp {
+            let app = NSWorkspace.shared.frontmostApplication
+            return SourceApp(bundleID: app?.bundleIdentifier, name: app?.localizedName)
+        }
+        return Thread.isMainThread ? read() : DispatchQueue.main.sync(execute: read)
     }
 
     public var isPaused: Bool { stateLock.lock(); defer { stateLock.unlock() }; return _paused }
@@ -74,7 +79,8 @@ public final class ClipboardMonitor: @unchecked Sendable {
 
     public func stop() {
         stateLock.lock(); _running = false; stateLock.unlock()
-        queue.sync {
+        // async (não sync): o resolvedor de app pode estar esperando a main — sync na main travaria.
+        queue.async { [self] in
             cancelTimer()
             for (center, token) in observers { center.removeObserver(token) }
             observers.removeAll()
@@ -165,6 +171,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
                 return
             }
             processPending = false
+            if !isRunning || isPaused { return }
             if ownWrites.contains(cc) { return } // escrita própria chegou durante o debounce
             let outcome = pipeline.process(pasteboard, source: detectedSource)
             onOutcome(outcome)
