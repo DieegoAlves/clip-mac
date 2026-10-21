@@ -5,7 +5,7 @@ import ClipCore
 /// Decisão (docs/DECISIONS.md D-03): SQLite direto via libsqlite3 do sistema, sem Core Data.
 public final class ClipRepository: @unchecked Sendable {
     public static let defaultInlineThreshold = 64 * 1024
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     private let db: SQLiteDatabase
     private let blobs: BlobStore
@@ -25,7 +25,7 @@ public final class ClipRepository: @unchecked Sendable {
     /// Dedup: hash já existente sobe o item existente (lastUsedAt/useCount) em vez de criar outro.
     public func insertOrBump(_ draft: ClipDraft, now: Date = Date()) throws -> InsertResult {
         if let existing = try item(hash: draft.item.contentHash) {
-            try db.execute("UPDATE items SET last_used_at = ?, use_count = use_count + 1 WHERE id = ?",
+            try db.execute("UPDATE items SET last_used_at = ?, use_count = use_count + 1, deleted_at = NULL WHERE id = ?",
                            [.double(now.timeIntervalSince1970), .text(existing.id.uuidString)])
             return InsertResult(item: try item(id: existing.id) ?? existing, wasDuplicate: true)
         }
@@ -65,6 +65,24 @@ public final class ClipRepository: @unchecked Sendable {
         return InsertResult(item: it, wasDuplicate: false)
     }
 
+    /// Exclusão com janela de desfazer: esconde o item (não apaga linhas nem blobs). `restore` o traz de volta;
+    /// `purge`/`purgeSoftDeleted` apagam de verdade. Memória do ⌘Z = só o id (os bytes ficam no disco).
+    public func softDelete(id: UUID, now: Date = Date()) throws {
+        try db.execute("UPDATE items SET deleted_at = ? WHERE id = ?", [.double(now.timeIntervalSince1970), .text(id.uuidString)])
+    }
+
+    public func restore(id: UUID) throws {
+        try db.execute("UPDATE items SET deleted_at = NULL WHERE id = ?", [.text(id.uuidString)])
+    }
+
+    /// Apaga de vez os itens já escondidos (ao iniciar o app e quando a janela de desfazer expira).
+    public func purgeSoftDeleted() throws {
+        let ids = try db.query("SELECT id FROM items WHERE deleted_at IS NOT NULL") { $0.text(0)! }
+        for id in ids { if let uuid = UUID(uuidString: id) { try purge(id: uuid) } }
+    }
+
+    public func purge(id: UUID) throws { try delete(id: id) }
+
     public func delete(id: UUID) throws {
         let hashes = try db.query("SELECT blob_hash FROM representations WHERE item_id = ? AND blob_hash IS NOT NULL",
                                   [.text(id.uuidString)]) { $0.text(0)! }
@@ -73,7 +91,7 @@ public final class ClipRepository: @unchecked Sendable {
     }
 
     public func eraseAll() throws {
-        try db.execute("DELETE FROM items")
+        try db.execute("DELETE FROM items") // cascade: representations e pins; pinboards ficam (vazios)
         try? FileManager.default.removeItem(at: blobs.root)
         try FileManager.default.createDirectory(at: blobs.root, withIntermediateDirectories: true)
     }
@@ -88,7 +106,7 @@ public final class ClipRepository: @unchecked Sendable {
     // MARK: - Leitura (metadados)
 
     public func count() throws -> Int {
-        Int(try db.query("SELECT count(*) FROM items") { $0.int(0) }.first ?? 0)
+        Int(try db.query("SELECT count(*) FROM items WHERE deleted_at IS NULL") { $0.int(0) }.first ?? 0)
     }
 
     public func item(id: UUID) throws -> ClipItem? {
@@ -100,16 +118,30 @@ public final class ClipRepository: @unchecked Sendable {
     }
 
     public func recent(limit: Int = 50, offset: Int = 0) throws -> [ClipItem] {
-        try db.query(Self.selectItems + " ORDER BY last_used_at DESC LIMIT ? OFFSET ?",
-                     [.int(Int64(limit)), .int(Int64(offset))], map: Self.mapItem)
+        try list(limit: limit, offset: offset)
     }
 
     /// Busca FTS5 por título, texto de preview, nome de arquivo e app de origem.
-    public func search(_ query: String, limit: Int = 50) throws -> [ClipItem] {
-        guard let match = Self.ftsQuery(query) else { return try recent(limit: limit) }
-        return try db.query(Self.selectItems.replacingOccurrences(of: "FROM items", with: "FROM items")
-                            + " WHERE rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?) ORDER BY last_used_at DESC LIMIT ?",
-                            [.text(match), .int(Int64(limit))], map: Self.mapItem)
+    public func search(_ query: String, limit: Int = 50, offset: Int = 0) throws -> [ClipItem] {
+        try list(query: query, limit: limit, offset: offset)
+    }
+
+    /// Consulta do painel: texto (FTS5, prefixo por termo) + pinboard opcional, mais recente primeiro,
+    /// paginada. Só as colunas do card; bytes nunca.
+    public func list(query: String? = nil, pinboard: UUID? = nil, limit: Int = 50, offset: Int = 0) throws -> [ClipItem] {
+        var params: [SQLValue] = []
+        var clauses = ["deleted_at IS NULL"]
+        if let query, let match = Self.ftsQuery(query) {
+            clauses.append("rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)")
+            params.append(.text(match))
+        }
+        if let pinboard {
+            clauses.append("id IN (SELECT item_id FROM pins WHERE pinboard_id = ?)")
+            params.append(.text(pinboard.uuidString))
+        }
+        let sql = Self.selectItems + " WHERE " + clauses.joined(separator: " AND ") + " ORDER BY last_used_at DESC LIMIT ? OFFSET ?"
+        params += [.int(Int64(limit)), .int(Int64(offset))]
+        return try db.query(sql, params, map: Self.mapItem)
     }
 
     /// Cada termo vira `"termo"*` (prefixo), com aspas escapadas — entrada do usuário nunca vira sintaxe FTS.
@@ -215,6 +247,30 @@ public final class ClipRepository: @unchecked Sendable {
                 try db.execute("PRAGMA user_version = 1")
             }
         }
+        if v < 2 {
+            // F2: exclusão com desfazer (soft delete) e pinboards (referências aos itens).
+            try db.transaction {
+                try db.execute("ALTER TABLE items ADD COLUMN deleted_at REAL")
+                try db.execute("""
+                    CREATE TABLE pinboards (
+                        id TEXT PRIMARY KEY NOT NULL,
+                        name TEXT NOT NULL,
+                        position INTEGER NOT NULL,
+                        created_at REAL NOT NULL
+                    )
+                    """)
+                try db.execute("""
+                    CREATE TABLE pins (
+                        pinboard_id TEXT NOT NULL REFERENCES pinboards(id) ON DELETE CASCADE,
+                        item_id TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+                        pinned_at REAL NOT NULL,
+                        PRIMARY KEY (pinboard_id, item_id)
+                    )
+                    """)
+                try db.execute("CREATE INDEX pins_item ON pins(item_id)")
+                try db.execute("PRAGMA user_version = 2")
+            }
+        }
     }
 
     private static let selectItems = """
@@ -231,5 +287,91 @@ public final class ClipRepository: @unchecked Sendable {
             fileUTI: r.text(10), contentHash: r.text(11) ?? "", sourceBundleID: r.text(12), sourceName: r.text(13),
             byteSize: r.int(14)
         )
+    }
+}
+
+// MARK: - Pinboards
+
+extension ClipRepository {
+    public func pinboards() throws -> [Pinboard] {
+        try db.query("SELECT id, name, position, created_at FROM pinboards ORDER BY position, created_at") { r in
+            Pinboard(id: UUID(uuidString: r.text(0) ?? "") ?? UUID(), name: r.text(1) ?? "", position: Int(r.int(2)),
+                     createdAt: Date(timeIntervalSince1970: r.double(3)))
+        }
+    }
+
+    @discardableResult
+    public func createPinboard(name: String, now: Date = Date()) throws -> Pinboard {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw SQLiteError.message("nome do pinboard vazio") }
+        let next = (try db.query("SELECT COALESCE(MAX(position), -1) + 1 FROM pinboards") { Int($0.int(0)) }.first) ?? 0
+        let board = Pinboard(name: trimmed, position: next, createdAt: now)
+        try db.execute("INSERT INTO pinboards (id, name, position, created_at) VALUES (?,?,?,?)",
+                       [.text(board.id.uuidString), .text(board.name), .int(Int64(board.position)),
+                        .double(now.timeIntervalSince1970)])
+        return board
+    }
+
+    public func renamePinboard(id: UUID, name: String) throws {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        try db.execute("UPDATE pinboards SET name = ? WHERE id = ?", [.text(trimmed), .text(id.uuidString)])
+    }
+
+    /// Apaga o pinboard e as referências; os itens continuam no histórico.
+    public func deletePinboard(id: UUID) throws {
+        try db.execute("DELETE FROM pinboards WHERE id = ?", [.text(id.uuidString)])
+    }
+
+    public func pin(item: UUID, to board: UUID, now: Date = Date()) throws {
+        try db.execute("INSERT OR IGNORE INTO pins (pinboard_id, item_id, pinned_at) VALUES (?,?,?)",
+                       [.text(board.uuidString), .text(item.uuidString), .double(now.timeIntervalSince1970)])
+    }
+
+    public func unpin(item: UUID, from board: UUID) throws {
+        try db.execute("DELETE FROM pins WHERE pinboard_id = ? AND item_id = ?", [.text(board.uuidString), .text(item.uuidString)])
+    }
+
+    /// Pinboards que contêm o item.
+    public func pinboardIDs(of item: UUID) throws -> Set<UUID> {
+        Set(try db.query("SELECT pinboard_id FROM pins WHERE item_id = ?", [.text(item.uuidString)]) { UUID(uuidString: $0.text(0) ?? "") }.compactMap { $0 })
+    }
+
+    /// Itens em algum pinboard (para o selo de "fixado" nos cards) — um SELECT barato.
+    public func pinnedItemIDs() throws -> Set<UUID> {
+        Set(try db.query("SELECT DISTINCT item_id FROM pins") { UUID(uuidString: $0.text(0) ?? "") }.compactMap { $0 })
+    }
+}
+
+// MARK: - Fontes de bytes sem materializar tudo (thumbnails)
+
+public struct RepresentationSource: Equatable, Sendable {
+    public enum Location: Equatable, Sendable {
+        case inline(Data)
+        case blob(URL)
+    }
+    public var uti: String
+    public var itemIndex: Int
+    public var typeOrder: Int
+    public var byteSize: Int64
+    public var location: Location
+}
+
+extension ClipRepository {
+    /// Representações cujo UTI passa em `matching`, sem ler blobs: blobs grandes voltam como URL
+    /// (ImageIO/QuickLook leem do disco; nada de 200 MB em RAM só para gerar um thumbnail).
+    public func sources(of id: UUID, matching: (String) -> Bool) throws -> [RepresentationSource] {
+        let rows = try db.query("""
+            SELECT item_index, type_order, uti, byte_size, inline_data, blob_hash FROM representations
+            WHERE item_id = ? ORDER BY item_index, type_order
+            """, [.text(id.uuidString)]) { r in
+            (Int(r.int(0)), Int(r.int(1)), r.text(2) ?? "", r.int(3), r.blob(4), r.text(5))
+        }
+        return rows.compactMap { idx, order, uti, size, inline, hash in
+            guard matching(uti) else { return nil }
+            let loc: RepresentationSource.Location
+            if let hash { loc = .blob(blobs.url(for: hash)) } else { loc = .inline(inline ?? Data()) }
+            return RepresentationSource(uti: uti, itemIndex: idx, typeOrder: order, byteSize: size, location: loc)
+        }
     }
 }

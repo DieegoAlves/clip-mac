@@ -4,6 +4,7 @@ public struct StoragePaths: Sendable {
     public let root: URL
     public var database: URL { root.appendingPathComponent("clip.sqlite") }
     public var blobs: URL { root.appendingPathComponent("Blobs", isDirectory: true) }
+    public var thumbs: URL { root.appendingPathComponent("Thumbs", isDirectory: true) }
 
     public init(root: URL) { self.root = root }
 
