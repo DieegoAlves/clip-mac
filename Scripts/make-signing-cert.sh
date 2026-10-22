@@ -10,6 +10,7 @@
 # codesign roda sem diálogo de permissão e o chaveiro de login não é tocado.
 #
 #   Scripts/make-signing-cert.sh            # cria se não existir
+#   Scripts/make-signing-cert.sh --status   # diz se a identidade existe e se já é VÁLIDA (confiada); não muda nada
 #   Scripts/make-signing-cert.sh --trust    # + marca "Confiar sempre" para Assinatura de Código
 #                                           #   (ABRE o diálogo de senha/Touch ID do macOS — só interativo)
 #   CLIP_SIGN_IDENTITY="Outro Nome" ...     # muda o nome da identidade
@@ -27,6 +28,17 @@ KC_PASS="clip-local-signing"
 DAYS=3650
 WANT_TRUST=0
 [[ "${1:-}" == "--trust" ]] && WANT_TRUST=1
+
+if [[ "${1:-}" == "--status" ]]; then
+    if [[ ! -f "$KEYCHAIN" ]] || ! security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "\"$NAME\""; then
+        echo "identidade \"$NAME\": NÃO existe → rode: $0 --trust"; exit 1
+    fi
+    if security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "\"$NAME\""; then
+        echo "identidade \"$NAME\": existe e é VÁLIDA (build-app.sh vai usá-la)."; exit 0
+    fi
+    echo "identidade \"$NAME\": existe, mas NÃO está confiada (CSSMERR_TP_NOT_TRUSTED) → o build cai para ad-hoc."
+    echo "  rode num terminal interativo (pede senha/Touch ID):  $0 --trust"; exit 1
+fi
 
 trust_cert() {
     local pem

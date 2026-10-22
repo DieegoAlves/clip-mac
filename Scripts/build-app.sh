@@ -83,7 +83,9 @@ if [[ -f "$SIGN_KEYCHAIN" ]] && security find-identity -v -p codesigning "$SIGN_
 else
     echo "    AVISO: nenhuma identidade válida \"$IDENTITY\" — assinando ad-hoc (-s -) com requisito fixo." >&2
     echo "           A permissão de Acessibilidade pode ser pedida de novo a cada rebuild." >&2
-    echo "           Para a identidade estável: Scripts/make-signing-cert.sh --trust (uma vez, interativo)." >&2
+    echo "           Para a identidade estável (UMA vez, num Terminal interativo — pede senha/Touch ID):" >&2
+    echo "               \"$ROOT/Scripts/make-signing-cert.sh\" --trust && \"$ROOT/Scripts/build-app.sh\"" >&2
+    echo "           Depois: conceda Acessibilidade ao Clip UMA vez; os próximos rebuilds mantêm a permissão." >&2
     codesign --force --sign - --identifier "$BUNDLE_ID" -r="designated => identifier \"$BUNDLE_ID\"" "$OUT"
 fi
 codesign --verify --strict --verbose=1 "$OUT" 2>&1 | sed 's/^/    /'

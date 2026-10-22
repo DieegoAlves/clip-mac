@@ -28,6 +28,7 @@ let package = Package(
         .library(name: "ClipCapture", targets: ["ClipCapture"]),
         .library(name: "ClipPaste", targets: ["ClipPaste"]),
         .library(name: "ClipUI", targets: ["ClipUI"]),
+        .executable(name: "clip-seed", targets: ["ClipSeed"]),
     ],
     targets: [
         // Domínio puro: modelos, detecção de kind, hash, regras de privacidade (sem UI, sem I/O).
@@ -42,6 +43,8 @@ let package = Package(
         .target(name: "ClipUI", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste"]),
         // App de menu bar (LSUIElement).
         .executableTarget(name: "Clip", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste", "ClipUI"]),
+        // Ferramenta de dev: gera histórico sintético (10k/50k itens) e mede a busca FTS5. Não vai no .app.
+        .executableTarget(name: "ClipSeed", dependencies: ["ClipCore", "ClipStorage"]),
         .testTarget(name: "ClipCoreTests", dependencies: ["ClipCore"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
         .testTarget(name: "ClipStorageTests", dependencies: ["ClipCore", "ClipStorage"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
         .testTarget(name: "ClipPasteTests", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
