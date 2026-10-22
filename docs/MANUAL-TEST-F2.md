@@ -7,7 +7,7 @@ está bloqueada / sem permissões concedidas: tudo abaixo precisa de você, com 
 
 ## 0. Preparar (1× — Terminal interativo)
 ```sh
-cd ~/overclock/clip-mac
+cd clip-mac
 export DEVELOPER_DIR=/Library/Developer/CommandLineTools        # se o swift reclamar da licença do Xcode
 Scripts/make-signing-cert.sh --trust        # pede senha/Touch ID; torna a identidade "Clip Local Signing" válida
 Scripts/make-signing-cert.sh --status       # deve dizer: existe e é VÁLIDA

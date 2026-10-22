@@ -8,3 +8,16 @@ DerivedData/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+
+# distribuição e segredos (nunca versionar)
+dist/
+*.keychain
+*.keychain-db
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.csv.local
+.env
+.env.*
+*.log
