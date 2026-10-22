@@ -1,0 +1,1 @@
+Ajustes offscreen (teste SettingsScrollTests): janela 540x320 -> documentView 540x852 (flipped), area visivel 540x320; rola ate maxY==852.

@@ -3,6 +3,8 @@ import ServiceManagement
 import ClipCore
 import ClipCapture
 
+final class FlippedView: NSView { override var isFlipped: Bool { true } }
+
 /// Ajustes mínimos (AppKit puro, sem SwiftUI): atalho, captura por tipo, privacidade, apps ignorados,
 /// abrir no login, pausar e Erase History. Janela criada ao abrir e liberada ao fechar.
 @MainActor
@@ -39,11 +41,14 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
     public func show() {
         if let w = window { NSApp.activate(); w.makeKeyAndOrderFront(nil); return }
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 540, height: 640),
-                         styleMask: [.titled, .closable], backing: .buffered, defer: false)
+                         styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         w.title = "Ajustes do Clip"
         w.isReleasedWhenClosed = false
         w.delegate = self
         w.contentView = buildContent()
+        w.contentMinSize = NSSize(width: 540, height: 320)
+        // Cabe em telas baixas (13" com Dock): o resto rola.
+        w.setContentSize(NSSize(width: 540, height: min(640, max(320, (NSScreen.main?.visibleFrame.height ?? 700) - 80))))
         w.center()
         window = w
         NSApp.activate()
@@ -72,7 +77,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
         return b
     }
 
-    private func buildContent() -> NSView {
+    func buildContent() -> NSView {
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -164,15 +169,31 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
         erase.hasDestructiveAction = true
         stack.addArrangedSubview(erase)
 
-        let doc = NSView(frame: NSRect(x: 0, y: 0, width: 540, height: 640))
+        // Tudo dentro de uma área rolável: documentView "flipped" (origem no topo) com a altura do stack.
+        let doc = FlippedView()
+        doc.translatesAutoresizingMaskIntoConstraints = false
         stack.translatesAutoresizingMaskIntoConstraints = false
         doc.addSubview(stack)
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: doc.leadingAnchor),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: doc.trailingAnchor),
             stack.topAnchor.constraint(equalTo: doc.topAnchor),
+            stack.bottomAnchor.constraint(equalTo: doc.bottomAnchor),
         ])
-        return doc
+        let scrollView = NSScrollView()
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.documentView = doc
+        let clip = scrollView.contentView
+        NSLayoutConstraint.activate([
+            doc.leadingAnchor.constraint(equalTo: clip.leadingAnchor),
+            doc.trailingAnchor.constraint(equalTo: clip.trailingAnchor),
+            doc.topAnchor.constraint(equalTo: clip.topAnchor),
+        ])
+        scrollView.setAccessibilityLabel("Ajustes")
+        return scrollView
     }
 
     private func separator() -> NSView {
