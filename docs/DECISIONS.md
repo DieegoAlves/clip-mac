@@ -257,3 +257,17 @@ Depois: conceder Acessibilidade ao Clip uma vez; rebuilds seguintes usam a mesma
   PDF/documento depende do arquivo ainda existir para o thumbnail. Entra com a retenção/snapshot na F3.
 - Teste de 24 h ocioso, 7 dias de dogfooding, Leaks com 50k itens e itens grandes (50 MB; D-10): não rodados aqui.
 - Apps de terminal/VM/RDP que remapeiam ⌘V, campos protegidos e o Slack/Electron: só o dono testa (roteiro em MANUAL-TEST-F2).
+
+## D-22 — Assinatura estável em uso (corrige D-20)
+
+A identidade já era válida (`make-signing-cert.sh --status`, exit 0), mas o `build-app.sh` ainda falhava com
+`Clip Local Signing: no identity found` — e o app instalado continuava ad-hoc de um build antigo. **Causa:** o `codesign` só
+enxerga a identidade (e a confiança dela) se o chaveiro `clip-signing.keychain-db` estiver na lista de busca do usuário;
+`--keychain` sozinho não basta (`security find-identity -v` passa o chaveiro como argumento e por isso mentia). **Correção:**
+o `build-app.sh` acrescenta o chaveiro à lista de busca (idempotente) antes de assinar.
+
+Resultado verificado: `Authority=Clip Local Signing`, `codesign --verify --deep --strict` exit 0, e o requisito designado é
+idêntico em dois builds seguidos:
+`designated => identifier "app.clip.mac" and certificate leaf = H"b1a87f126f338883aa7c4202536d2a4f508a9b87"`.
+Pendente (só o dono): conceder Acessibilidade ao Clip **uma última vez** (a assinatura mudou de ad-hoc para estável), depois
+rebuildar e confirmar que ela não é pedida de novo.
