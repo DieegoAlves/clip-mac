@@ -1,0 +1,65 @@
+# F2 — painel: tempo de abertura, RAM e busca (gerado em 2026-10-21 21:19; macOS 26.6.2, Apple M2 Pro)
+# Binário: ~/Applications/Clip.app (release, ad-hoc). Sessão BLOQUEADA durante a medição (CGSSessionScreenIsLocked).
+# 'first_frame_ms' = ⇧⌘V (show) → layout + primeiro desenho da view no backing store (CPU-side), 1ª página já carregada.
+
+## 10k itens
+pid=61480 itens=9896
+RAM fechado, recém-aberto:        13.7 MB
+RAM fechado (10 s depois):        13.5 MB
+RAM painel ABERTO (3 s):          21.7 MB
+RAM 5 s após fechar:              21.7 MB
+benchmark 50×: opens=50 first_frame_ms min=8.2 p50=16.4 p95=25.0 max=26.5 first=15.1
+RAM 5 s após 50 abrir/fechar:   22.6 MB
+RAM após 2×50 abrir/fechar:     22.4 MB
+threads=7  cputime=0:05.45
+
+## 50k itens
+pid=61994 itens=49438
+RAM fechado, recém-aberto:        13.5 MB
+RAM fechado (10 s depois):        13.4 MB
+RAM painel ABERTO (3 s):          22.1 MB
+RAM 5 s após fechar:              22.0 MB
+benchmark 50×: opens=50 first_frame_ms min=8.2 p50=16.6 p95=22.8 max=23.7 first=12.5
+RAM 5 s após 50 abrir/fechar:   23.1 MB
+RAM após 2×50 abrir/fechar:     22.6 MB
+threads=6  cputime=0:05.33
+
+## Busca FTS5 (clip-seed --search-bench, release)
+--- 10k
+itens=9896
+  relatorio hits=41  p50=4.0 ms  max=5.3 ms
+  receita hits=41  p50=4.0 ms  max=4.1 ms
+  invoice hits=41  p50=4.0 ms  max=4.7 ms
+  reuniao hits=41  p50=3.9 ms  max=4.6 ms
+  Preview hits=41  p50=1.7 ms  max=2.1 ms
+  contrato.pdf hits= 0  p50=0.1 ms  max=0.9 ms
+  zzzzqq hits= 0  p50=0.0 ms  max=0.4 ms
+  pro hits=41  p50=5.7 ms  max=6.6 ms
+  bolo cenoura hits=41  p50=2.3 ms  max=3.8 ms
+  primeira página (sem busca) p50=0.1 ms
+--- 50k
+itens=49438
+  relatorio hits=41  p50=24.2 ms  max=26.3 ms
+  receita hits=41  p50=23.0 ms  max=25.8 ms
+  invoice hits=41  p50=22.5 ms  max=24.8 ms
+  reuniao hits=41  p50=22.7 ms  max=25.5 ms
+  Preview hits=41  p50=11.8 ms  max=13.8 ms
+  contrato.pdf hits= 0  p50=0.2 ms  max=3.2 ms
+  zzzzqq hits= 0  p50=0.0 ms  max=1.0 ms
+  pro hits=41  p50=31.6 ms  max=33.9 ms
+  bolo cenoura hits=41  p50=14.3 ms  max=17.6 ms
+  primeira página (sem busca) p50=0.1 ms
+
+## Painel no app real (sinal USR1 = mesmo caminho do atalho) — janelas na tela (CGWindowList)
+antes:
+janelas de Clip na tela: 0
+depois de abrir:
+janelas de Clip na tela: 1
+  layer=101 bounds=611,-390 1920x300
+depois de fechar:
+janelas de Clip na tela: 0
+
+## leaks (instância com seed 10k; mesma contagem antes e depois de 60 aberturas = sem vazamento nosso; as 283 são XPC/AppIntents do sistema, iguais ao F1)
+antes de abrir:           283 leaks for 14176 total leaked bytes
+após 1 abertura:          284 leaks for 14224 total leaked bytes
+após +60 aberturas:       284 leaks for 14224 total leaked bytes (zero frames de Clip/ClipUI/ClipStorage/ClipPaste/ClipCapture)

@@ -3,3 +3,8 @@ footprint MB: início 13.38  fim 13.38  mín 13.34  máx 13.38  Δ +0.00
 CPU média (Δcputime/Δparede): 0.0157 %  (cputime 0.05 s em 318 s)
 top %CPU médio das amostras: 0.00   wakeups ociosos/s médio: 7.11
 CSV: docs/perf/f2-idle-soak.csv
+
+NOTA (wakeups): neste soak a coluna IDLEW do `top` subiu de 4 para 9 (por janela de amostra) enquanto compilava/rodava
+ferramentas na mesma máquina. Remedições posteriores, sem nada rodando: instância limpa (banco novo, binário F2) = 0 wakeups por
+4,5 min; app instalado via `open` = 0–1 por 3 min; CPU 0,0 % em todas. Causa do 4→9 NÃO isolada (provável: trocas de app em
+primeiro plano zerando o degrau do timer adaptativo + carga da máquina). Refazer com `Scripts/perf-soak.sh 3600 30` em silêncio.
