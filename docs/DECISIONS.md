@@ -140,3 +140,120 @@ Durante o desenvolvimento surgiu `/Applications/Xcode.app` com `xcode-select` ap
 `Scripts/build-app.sh` detecta a falha e exporta `DEVELOPER_DIR=/Library/Developer/CommandLineTools`.
 Para os comandos manuais: `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` ou
 `sudo xcodebuild -license accept`. O projeto continua construível só com CLT.
+
+---
+
+# F2 — painel, colar, busca, pinboards, ajustes
+
+## D-13 — UI em AppKit puro (SwiftUI descartado)
+
+O plano (3.5) previa `NSHostingView` + SwiftUI. **Não compila só com as Command Line Tools**: no SDK atual `@State`
+(e `@Environment`) são *macros* e o plugin `SwiftUIMacros` só existe dentro do `Xcode.app` (`error: plugin for module
+'SwiftUIMacros' not found`), cuja licença não está aceita (D-12). Em vez de apontar o compilador para um plugin do Xcode
+(frágil e quebra a promessa "só CLT"), o painel é **AppKit puro**:
+
+- `NSCollectionView` horizontal (`NSCollectionViewFlowLayout`) = virtualização e reciclagem de itens nativas; cada card é
+  **uma única `NSView` desenhada à mão** (`CardView.draw`), sem subviews — custo mínimo de RAM/CPU por card.
+- Ganhos medidos: painel aberto = **+8,7 MB** de footprint (13,5 → 22,2 MB), muito abaixo do orçamento 3.14.1 (< 120 MB).
+- `PanelModel` deixou de ser `@Observable` (macro de Observation funciona nas CLT, mas a view é AppKit): notifica por
+  callback `onChange`, que só existe enquanto o painel está aberto.
+- Liquid Glass (`glassEffect`) não usado: material `NSVisualEffectView .hudWindow` (o plano já prevê o fallback).
+
+## D-14 — Painel não-ativante (3.5) e liberação ao fechar (3.14.2)
+
+- `ClipPanel: NSPanel` `[.borderless, .nonactivatingPanel, .fullSizeContentView]`, `level = .popUpMenu`,
+  `[.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]`, `canBecomeKey = true`, `canBecomeMain = false`: recebe teclado
+  (busca) **sem ativar o app**; o app anterior segue ativo e o ⌘V sintético cai nele.
+- Monitor da tela do mouse (`NSEvent.mouseLocation`), largura = `visibleFrame`, 300 pt, ancorado embaixo; entrada: subida
+  de 20 pt em 0,14 s (`easeOut`, `animator()`), **sem animação** com Reduce Motion.
+- **Fechado = só o `NSPanel` vazio**: `contentView = nil` (a `PanelContentView` com a `NSCollectionView` morre), `PanelModel.release()`
+  (lista, pinboards, busca), `ThumbnailLoader.releaseMemory()` (NSCache + temporários). Os monitores de teclado/mouse e o
+  observer de troca de app **só existem com o painel visível** (instalados no `show`, removidos no `hide`). Residentes:
+  hotkey Carbon, timer do pasteboard, fonte de pressão de memória (dormente) e as duas fontes de sinal de dev (D-19).
+- Esc / clique fora / troca de app (⌘Tab) fecham. 1ª página (40) carregada **síncrona** na abertura (um SELECT paginado
+  ≈ 0,1 ms) para o primeiro frame já ter cards; thumbnails chegam depois, assíncronos.
+
+## D-15 — Teclado: tudo num monitor local, busca é um `NSSearchField` real
+
+- O campo de busca é um `NSSearchField` (acentos/IME/dead keys corretos — "coração"). Um único monitor local de `keyDown`
+  trata ←/→ (cards), ⌘←/⌘→ (pinboards), Return/⇧Return (colar/texto puro), Esc, ⌫ (exclui o card **só se o campo está
+  vazio**; ⌘⌫ sempre), ⌘Z (desfaz exclusão), ⌘F (foca/seleciona a busca). Com texto em composição (`hasMarkedText`) nada é
+  interceptado. Qualquer tecla imprimível devolve o foco ao campo → "digitar já busca".
+- Busca: `ClipRepository.list(query:pinboard:limit:offset:)` — FTS5 com prefixo por termo (termos em AND), `remove_diacritics`,
+  filtro de pinboard combinável. Texto por **conteúdo**; imagem/PDF/documentos por **nome de arquivo e app de origem**
+  (colunas já indexadas no F1). Debounce 35 ms, cancelamento da consulta anterior (`Task` + geração), consulta fora da main.
+
+## D-16 — Colar (3.7)
+
+- `PastePlanner` (puro, em ClipCore): `.original` = todas as UTIs, agrupadas por item e na ordem original; `.plainText` = só
+  `public.utf8-plain-text` (texto exato, sem trim); sem texto, arquivos viram a lista de caminhos; sem nenhum dos dois
+  (imagem/PDF/proprietário) **cai para o original** em vez de não colar nada.
+- `PasteService`: lê as representações **só agora** (lazy) → escreve (`PasteboardWriter`) → `markOwnWrite` (o monitor não
+  recaptura) → fecha o painel → se `AXIsProcessTrusted()`: 70 ms e **⌘V por CGEvent** (`CGEventSource(.privateState)` + flags
+  explícitas: o ⇧ ainda pressionado do ⇧Return **não** vira ⇧⌘V "Colar e Ajustar Estilo"; tecla virtual 9 = V em ABNT2/QWERTY).
+  Senão: o item fica copiado e há **aviso guiado** (1ª vez por execução: alerta com "Conceder permissão…" →
+  `AXIsProcessTrustedWithOptions(prompt)` + deep link para Privacidade › Acessibilidade + `AccessibilityWatcher` com polling
+  de 1 s **só enquanto espera** a concessão; depois disso, só um `Toast` "Copiado — aperte ⌘V").
+- Exclusão com desfazer: **soft delete** (`items.deleted_at`, esquema v2) — o ⌘Z guarda só o `id` (nenhum byte em RAM, mesmo para
+  itens de 200 MB); a janela de desfazer é de 30 exclusões; ao estourar, `purge` (linhas + blobs órfãos); `purgeSoftDeleted()`
+  roda 30 s depois do lançamento. Copiar de novo um item "excluído" o ressuscita (dedup).
+
+## D-17 — Thumbnails (3.14.2) e cards virtualizados
+
+- `ThumbnailLoader`: NSCache (teto 28 MB / 120 itens, custo = bytes do bitmap) → **cache em disco** `Thumbs/<contentHash>.jpg`
+  (512 px, JPEG 0,7, LRU por data de modificação, teto 200 MB, `trim` a cada 32 gravações e 30 s após o lançamento) → geração:
+  - **imagem**: ImageIO `CGImageSourceCreateThumbnailAtIndex` (downsample sem decodificar o original; blobs lidos por **URL**,
+    nunca materializados) + dimensões originais (arquivo `.meta` ao lado do JPEG);
+  - **PDF**: arquivo `.pdf` do Finder → `QLThumbnailGenerator`; página/seleção (`com.adobe.pdf`) → hard link do blob com
+    extensão `.pdf` em tmp (QuickLook precisa da extensão) → QuickLook → fallback PDFKit (1ª página);
+  - **documentos** (`.docx/.pages/.xlsx/.key/.numbers`): QuickLook sobre o arquivo; sem arquivo (conteúdo de dentro do app) ou
+    sem miniatura → **card genérico** (ícone do app de origem + nome/UTI + tamanho);
+  - máx. 2 gerações simultâneas (`ConcurrencyGate`); falha é lembrada na sessão (não retenta a cada exibição).
+- Virtualização: itens reciclados pelo `NSCollectionView`; `prepareForReuse` cancela a `Task` e solta o bitmap → só os visíveis
+  (+ a margem do próprio collection view) têm imagem.
+- Texto: `previewText` (≤ 2 KB) com fonte monoespaçada quando `TextHeuristics.looksLikeCode`; rich sem texto puro lê **só** o RTF
+  inline (≤ 256 KB) / HTML. Card de **rich text não renderiza atributos** (negrito etc.) — mostra o texto; a formatação é
+  preservada no recolar (UTIs originais). Links e cores têm card próprio (URL / swatch).
+
+## D-18 — Pinboards, Ajustes, atalho
+
+- Pinboards (esquema v2: `pinboards`, `pins` com `ON DELETE CASCADE`): criar (botão ＋, menu de contexto "Novo pinboard…" ou menu
+  bar), fixar/desafixar pelo menu de contexto do card, chips no topo filtram o painel (combinam com a busca; ⌘←/⌘→ percorrem).
+  Selo de pino nos cards. **Desvio do plano 3.9**: apagar um pinboard (confirmação) apaga só as referências — os itens
+  **continuam no histórico** (a alternativa do plano apagava o conteúdo; esta é menos destrutiva). Reordenar/cor = v1.
+- Atalho global: Carbon `RegisterEventHotKey` (zero dependência, sem Input Monitoring), ⇧⌘V padrão, gravador nos Ajustes
+  (exige ⌘/⌃/⌥), recusa do sistema devolve o atalho anterior. `KeyboardShortcuts` não foi usado.
+- Ajustes (`SettingsStore` em UserDefaults, mesmas chaves do F1): atalho, abrir no login (`SMAppService.mainApp`), pausar,
+  captura universal + um interruptor por tipo (ligados por padrão), "ignorar confidencial" e "ignorar transitório/gerado",
+  limite por item (10–500 MB), apps ignorados (padrões somente-leitura + os do usuário; escolhe entre os apps abertos ou um
+  `.app`), **Apagar histórico** com confirmação (apaga itens, blobs, thumbnails e pins; pinboards ficam vazios).
+  Mudanças valem na hora (`pipeline.settings`). Janela AppKit criada ao abrir e **liberada ao fechar**.
+
+## D-19 — Ganhos de verificação embutidos (sem custo em repouso)
+
+`kill -USR1 <pid>` alterna o painel pelo MESMO caminho do atalho e `kill -USR2 <pid>` roda `CLIP_BENCH_N` aberturas/fechamentos
+gravando `first_frame_ms` em `CLIP_BENCH_OUT`. São **fontes de sinal do SO** (nenhum timer/polling). Existem porque, com a sessão
+bloqueada (`CGSSessionScreenIsLocked`), eventos HID sintéticos não chegam a lugar nenhum e o macOS bloqueia o Apple Events
+para o TextEdit — ver `docs/MANUAL-TEST-F2.md` para o que só o dono consegue exercitar.
+`clip-seed` (executável de dev, fora do .app) gera 10k/50k itens mistos e mede o FTS5; `Scripts/verify-panel.sh` mede RAM e
+tempo de abertura com o app instalado.
+
+## D-20 — Assinatura estável: estado e o que falta
+
+Nada mudou na limitação de D-06: a identidade "Clip Local Signing" existe no chaveiro dedicado mas **só vira válida depois do
+"Confiar sempre"**, que exige senha/Touch ID do dono (não automatizável). O build segue **ad-hoc com requisito designado
+fixo** (`designated => identifier "app.clip.mac"`). Se o TCC mantém a Acessibilidade entre rebuilds com essa assinatura
+**não pôde ser verificado** (exige conceder a permissão manualmente). Comando para o dono, uma vez, num Terminal:
+
+```sh
+cd ~/overclock/clip-mac && Scripts/make-signing-cert.sh --trust && Scripts/build-app.sh
+Scripts/make-signing-cert.sh --status      # confirma "existe e é VÁLIDA"
+```
+Depois: conceder Acessibilidade ao Clip uma vez; rebuilds seguintes usam a mesma identidade (`certificate leaf = H"…"` fixo).
+
+## D-21 — Pendências conscientes do F2
+
+- Snapshot de **arquivos** copiados no Finder (cópia idêntica se o original foi movido): só a URL é guardada (F1); o card de
+  PDF/documento depende do arquivo ainda existir para o thumbnail. Entra com a retenção/snapshot na F3.
+- Teste de 24 h ocioso, 7 dias de dogfooding, Leaks com 50k itens e itens grandes (50 MB; D-10): não rodados aqui.
+- Apps de terminal/VM/RDP que remapeiam ⌘V, campos protegidos e o Slack/Electron: só o dono testa (roteiro em MANUAL-TEST-F2).
