@@ -8,12 +8,21 @@ public enum ScreenCaptureRunner {
 
     /// `nil` = o usuário cancelou (Esc) — o `screencapture` sai sem criar arquivo.
     public static func capture(_ mode: CaptureMode, tool: String = "/usr/sbin/screencapture") async throws -> Data? {
+        try await run(arguments: mode.screencaptureArguments, tool: tool)
+    }
+
+    /// Tela inteira de UM monitor (`-D n`, 1 = principal), sem som e sem cursor: usada para “congelar” a tela no editor.
+    public static func captureDisplay(index: Int, tool: String = "/usr/sbin/screencapture") async throws -> Data? {
+        try await run(arguments: ["-x", "-D", String(index), "-t", "png"], tool: tool)
+    }
+
+    static func run(arguments: [String], tool: String) async throws -> Data? {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("clip-capture-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
         let status: Int32 = try await withCheckedThrowingContinuation { cont in
             let p = Process()
             p.executableURL = URL(fileURLWithPath: tool)
-            p.arguments = mode.screencaptureArguments + [file.path]
+            p.arguments = arguments + [file.path]
             p.standardOutput = FileHandle.nullDevice
             p.standardError = FileHandle.nullDevice
             p.terminationHandler = { cont.resume(returning: $0.terminationStatus) }

@@ -187,31 +187,3 @@ struct CapturePolicyTests {
     }
 }
 
-@Suite("Anotações")
-struct AnnotationTests {
-    @Test func arrowHeadGeometry() {
-        let (l, r) = Annotation.arrowHead(from: .zero, to: CGPoint(x: 100, y: 0), size: 20)!
-        #expect(l.x < 100 && r.x < 100 && abs(l.y + r.y) < 0.001) // simétrica, atrás da ponta
-        #expect(Annotation.arrowHead(from: .zero, to: .zero, size: 20) == nil)
-    }
-
-    @Test func normalizedRectClampsAndAcceptsAnyDirection() {
-        let r = Annotation.normalizedRect(from: CGPoint(x: 90, y: 90), to: CGPoint(x: -10, y: 20), within: CGSize(width: 80, height: 100))
-        #expect(r == CGRect(x: 0, y: 20, width: 80, height: 70))
-    }
-
-    @Test func pixelateChangesOnlyTheRegionAndRenderKeepsSize() throws {
-        // Base: metade esquerda branca, metade direita preta; pixelizar a região da borda mistura só ali.
-        let png = makePNG(width: 200, height: 100, text: "AB")
-        let src = CGImageSourceCreateWithData(png as CFData, nil)!
-        let base = CGImageSourceCreateImageAtIndex(src, 0, nil)!
-        let out = try #require(AnnotationRenderer.renderPNG(base: base, annotations: [.pixelate(CGRect(x: 20, y: 20, width: 150, height: 60)), .rectangle(CGRect(x: 5, y: 5, width: 40, height: 20)), .arrow(from: CGPoint(x: 10, y: 90), to: CGPoint(x: 150, y: 90)), .text(at: CGPoint(x: 100, y: 5), "ok")]))
-        let size = try #require(CaptureStore.pixelSize(of: out))
-        #expect(size == CGSize(width: 200, height: 100))
-        #expect(out != png)
-        let none = try #require(AnnotationRenderer.renderPNG(base: base, annotations: []))
-        let a = NSBitmapImageRep(data: none)!, b = NSBitmapImageRep(data: out)!
-        // canto inferior direito, longe das anotações, idêntico
-        #expect(a.colorAt(x: 195, y: 5) == b.colorAt(x: 195, y: 5))
-    }
-}

@@ -24,6 +24,7 @@ public final class CaptureController {
     private let message: (String) -> Void
     private var busy = false
     private var annotation: AnnotationWindowController?
+    private var overlay: CaptureOverlayController?
 
     /// `markOwnWrite(changeCount)`: avisa o monitor da área de transferência que a escrita é nossa (sem item duplicado).
     public init(repository: ClipRepository, shortcuts: CaptureShortcutStore = CaptureShortcutStore(), defaults: UserDefaults = .standard,
@@ -70,6 +71,7 @@ public final class CaptureController {
                 defaults.set(true, forKey: Self.helpSeenKey)
                 guard CaptureHelp.showFirstCaptureHelp() else { return }
             }
+            if mode == .area { await captureAreaInteractive(); return }
             do {
                 guard let png = try await ScreenCaptureRunner.capture(mode) else { return } // cancelado
                 let stored = try await Task.detached(priority: .userInitiated) { [store] in try store.store(png: png) }.value
@@ -108,7 +110,7 @@ public final class CaptureController {
         guard item.kind == .image else { return [] }
         return [
             ItemAction(title: "Copiar texto da imagem") { [weak self] in self?.copyText(of: item) },
-            ItemAction(title: "Anotar imagem…") { [weak self] in self?.annotate(item) },
+            ItemAction(title: "Editar imagem…") { [weak self] in self?.annotate(item) },
         ]
     }
 
@@ -141,25 +143,87 @@ public final class CaptureController {
         }
     }
 
+    /// Captura de área própria: congela cada monitor, abre o overlay com seleção ajustável e anotações.
+    private func captureAreaInteractive() async {
+        do {
+            let frozen = try await ScreenFreezer.freeze()
+            let o = CaptureOverlayController()
+            overlay = o
+            o.present(frozen) { [weak self] outcome in
+                guard let self else { return }
+                self.overlay = nil
+                self.handle(outcome)
+            }
+        } catch {
+            message("Não foi possível congelar a tela para selecionar a área: \(error). Confira a permissão de Gravação de Tela.")
+        }
+    }
+
+    /// Copiar / Salvar / Salvar como: sempre registra no histórico (a mesma imagem) e libera a memória depois.
+    func handle(_ outcome: EditorOutcome) {
+        defer { relaxMemory() }
+        switch outcome {
+        case .cancelled: return
+        case .copy(let img):
+            guard let png = AnnotationRenderer.png(img) else { return message("Não foi possível gerar a imagem.") }
+            storeAndDeliver(png: png, prefix: nil)
+        case .save(let img):
+            let settings = CaptureSaveSettings.load(defaults)
+            do {
+                let url = try CaptureFileWriter.save(img, settings: settings)
+                guard let png = AnnotationRenderer.png(img) else { return }
+                storeAndDeliver(png: png, prefix: "Salva em \(Self.shortPath(url))", copy: false)
+            } catch { message("Não foi possível salvar o arquivo: \(error)") }
+        case .saveAs(let img):
+            let settings = CaptureSaveSettings.load(defaults)
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [settings.format == .png ? .png : .jpeg]
+            panel.nameFieldStringValue = SaveNaming.fileName(date: Date(), format: settings.format)
+            panel.directoryURL = settings.folder
+            panel.canCreateDirectories = true
+            NSApp.activate()
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            do {
+                try CaptureFileWriter.write(img, to: url, jpegQuality: settings.jpegQuality)
+                guard let png = AnnotationRenderer.png(img) else { return }
+                storeAndDeliver(png: png, prefix: "Salva em \(Self.shortPath(url))", copy: false)
+            } catch { message("Não foi possível salvar o arquivo: \(error)") }
+        }
+    }
+
+    static func shortPath(_ url: URL) -> String { (url.path as NSString).abbreviatingWithTildeInPath }
+
+    private func storeAndDeliver(png: Data, prefix: String?, copy: Bool = true) {
+        Task { @MainActor in
+            do {
+                let stored = try await Task.detached(priority: .userInitiated) { [store] in try store.store(png: png) }.value
+                if copy { deliver(stored) } else {
+                    var text = (prefix ?? "Salva") + " e registrada no histórico."
+                    if stored.evicted > 0 { text += " \(stored.evicted) captura(s) antiga(s) removida(s) pelo teto de espaço." }
+                    message(text)
+                }
+            } catch let e as CaptureStore.StoreError {
+                if case .tooLarge = e { message("Captura grande demais para o limite por item dos Ajustes.") } else { message("A captura não gerou uma imagem válida.") }
+            } catch { message("Não foi possível registrar no histórico: \(error)") }
+            relaxMemory()
+        }
+    }
+
+    /// Abre uma imagem do histórico no mesmo editor (barra no topo, imagem inteira).
     public func annotate(_ item: ClipItem) {
         guard let reps = try? repository.representations(of: item.id),
               let rep = reps.first(where: { PasteboardTypes.imageTypes.contains($0.uti) }),
               let src = CGImageSourceCreateWithData(rep.data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else {
-            message("Não foi possível abrir a imagem para anotar.")
+            message("Não foi possível abrir a imagem para editar.")
             return
         }
         let win = AnnotationWindowController()
         annotation = win
-        win.open(image: image) { [weak self] png in
+        win.open(image: image) { [weak self] outcome in
             guard let self else { return }
-            Task { @MainActor in
-                do {
-                    let stored = try await Task.detached { [store = self.store] in try store.store(png: png) }.value
-                    self.deliver(stored)
-                } catch { self.message("Não foi possível salvar a anotação: \(error)") }
-                self.annotation = nil
-            }
+            self.handle(outcome)
+            self.annotation = nil
         }
     }
 }
