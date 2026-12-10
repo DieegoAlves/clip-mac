@@ -30,7 +30,7 @@ BUILD="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 IDENTITY="${CLIP_SIGN_IDENTITY:-Clip Local Signing}"
 SIGN_KEYCHAIN="${CLIP_KEYCHAIN:-$HOME/Library/Keychains/clip-signing.keychain-db}"
 SIGN_KC_PASS="clip-local-signing"
-OUT="$ROOT/build/$APP_NAME.app"
+OUT="${CLIP_BUILD_DIR:-$ROOT/build}/$APP_NAME.app"   # CLIP_BUILD_DIR: diretório de saída alternativo (ex.: teste em /tmp)
 
 INSTALL=1; DEST="$HOME/Applications"
 for arg in "$@"; do
@@ -60,6 +60,7 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
     <key>CFBundleExecutable</key><string>$APP_NAME</string>
     <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundleName</key><string>$APP_NAME</string>
     <key>CFBundleDisplayName</key><string>$APP_NAME</string>
     <key>CFBundlePackageType</key><string>APPL</string>
@@ -72,6 +73,8 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+[[ -f "$ROOT/Resources/AppIcon.icns" ]] || { echo "Resources/AppIcon.icns ausente (Scripts/make-icon.sh o gera)" >&2; exit 1; }
+cp "$ROOT/Resources/AppIcon.icns" "$OUT/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$OUT/Contents/PkgInfo"
 plutil -lint "$OUT/Contents/Info.plist" >/dev/null
 
