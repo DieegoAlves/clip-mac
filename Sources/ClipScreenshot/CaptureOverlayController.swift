@@ -71,12 +71,19 @@ public final class CaptureOverlayController {
             }
             panels.append(Panel(window: w, view: view, toolbar: toolbar, session: session))
         }
-        NSApp.activate()
+        Self.activateApp()
         for p in panels { p.window.orderFrontRegardless() }
         if let key = panels.first(where: { $0.window.screen == NSScreen.main || $0.window.frame.contains(NSEvent.mouseLocation) }) ?? panels.first {
             key.window.makeKeyAndOrderFront(nil)
             key.window.makeFirstResponder(key.view.editor)
         }
+    }
+
+    /// App de barra de menus (accessory) disparado por atalho global não vira ativo sozinho: sem isso não há janela-chave
+    /// e Esc/Enter/⌘Z/texto não chegam. Tenta ativar; se o sistema recusar, vira app “regular” só enquanto o overlay existe.
+    static func activateApp() {
+        NSApp.activate()
+        if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
     }
 
     private static func placeToolbar(_ toolbar: EditorToolbarView, in view: EditorCanvas, selection: CGRect) {

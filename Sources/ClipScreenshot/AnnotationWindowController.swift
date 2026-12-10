@@ -58,7 +58,7 @@ public final class AnnotationWindowController: NSObject, NSWindowDelegate {
         w.contentMinSize = NSSize(width: 700, height: 320)
         w.center()
         window = w
-        NSApp.activate()
+        CaptureOverlayController.activateApp()
         w.makeKeyAndOrderFront(nil)
         w.makeFirstResponder(view.editor)
     }
