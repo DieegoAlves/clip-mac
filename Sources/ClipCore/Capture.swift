@@ -113,30 +113,3 @@ public enum RecognizedText {
         return ClipBuilder.truncateUTF8(joined, maxBytes: maxBytes)
     }
 }
-
-/// Anotações (coordenadas em pixels da imagem, origem no canto superior esquerdo).
-public enum Annotation: Equatable, Sendable {
-    case arrow(from: CGPoint, to: CGPoint)
-    case rectangle(CGRect)
-    case text(at: CGPoint, String)
-    case pixelate(CGRect)
-
-    /// Dois pontos da cabeça da seta (ponta em `to`), proporcionais ao comprimento, com mínimo legível.
-    public static func arrowHead(from: CGPoint, to: CGPoint, size: CGFloat) -> (CGPoint, CGPoint)? {
-        let dx = to.x - from.x, dy = to.y - from.y
-        let len = (dx * dx + dy * dy).squareRoot()
-        guard len > 1 else { return nil }
-        let head = min(size, len * 0.6)
-        let angle = atan2(dy, dx)
-        let spread = CGFloat.pi / 7
-        func point(_ a: CGFloat) -> CGPoint { CGPoint(x: to.x - head * cos(a), y: to.y - head * sin(a)) }
-        return (point(angle - spread), point(angle + spread))
-    }
-
-    /// Retângulo normalizado (aceita arrasto em qualquer direção) e preso aos limites da imagem.
-    public static func normalizedRect(from a: CGPoint, to b: CGPoint, within size: CGSize) -> CGRect {
-        let x0 = max(0, min(a.x, b.x)), y0 = max(0, min(a.y, b.y))
-        let x1 = min(size.width, max(a.x, b.x)), y1 = min(size.height, max(a.y, b.y))
-        return CGRect(x: x0, y: y0, width: max(0, x1 - x0), height: max(0, y1 - y0))
-    }
-}
