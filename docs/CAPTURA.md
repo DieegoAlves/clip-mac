@@ -54,3 +54,12 @@ Limites conhecidos: desfoque é “reduzir e ampliar suavizando” (não gaussia
 - ANTES (main 31689a5): footprint 15 MB · CPU 0,0 %
 - DEPOIS (feat/editor-captura): footprint 14 MB · CPU 0,0 % (nada novo roda em repouso)
 - Overlay aberto em 3 monitores (`clip-editor-live`): 99 MB de pico, transitório.
+
+
+## Correção: teclado, Copiar e vários monitores no overlay (`fix/captura-teclado-copiar`)
+
+Reproduzido no `Clip.app` real (atalho/sinal com o Finder em primeiro plano, 3 telas), não só no `clip-editor-live`:
+
+- **Causa 1 — app nunca ficava ativo.** Com a ativação cooperativa do macOS 14+, `NSApp.activate` de um app `accessory` acionado por atalho global é recusado (`frontmost` seguia sendo o Finder): a janela não virava chave, Esc/⌘C/Enter não chegavam e o 1º clique era engolido (`acceptsFirstMouse` falso) — o botão Copiar “não funcionava” e nada fechava o overlay. Correção: o app vira `.regular` só enquanto o overlay existe (restaura no fechamento), `acceptsFirstMouse` nos controles, roteamento de teclas (`OverlayKeyRouting`: Esc cancela; Enter e ⌘C copiam, o mesmo caminho do botão), monitor local de teclado e, se o app não ficar ativo, atalhos globais Carbon (Esc/Return/⌘C) só nessa situação; item **Cancelar captura** no menu da barra; falha ao gerar a imagem fecha o overlay e avisa (`EditorOutcome.failed`). Nada roda em repouso: monitores/atalhos nascem em `present` e morrem em `close`.
+- **Causa 2 — monitor sem overlay.** `NSWindow(contentRect: screen.frame, …, screen: screen)` trata o `contentRect` como relativo à origem daquela tela; somando de novo o frame global, os externos (x = −1920 e −3840) caíam em x = −3840 e −7680 (um sobre outro monitor, outro fora de todos). Correção: `OverlayWindow.make(frame:)` sem `screen:` + `setFrame`. Mapeamento NSScreen→`-D n` extraído em função pura testada.
+- Ferramenta de teste: `kill -URG <pid do Clip>` abre a captura de área (como o atalho).

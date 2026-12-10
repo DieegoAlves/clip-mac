@@ -187,3 +187,78 @@ struct CapturePolicyTests {
     }
 }
 
+
+// MARK: - Overlay: teclado, falhas e vários monitores
+
+@MainActor @Suite("Overlay de captura") struct OverlayTests {
+    @Test func keyRouting() {
+        #expect(OverlayKeyRouting.action(keyCode: 53, modifiers: []) == .cancel)          // Esc
+        #expect(OverlayKeyRouting.action(keyCode: 36, modifiers: []) == .copy)            // Return
+        #expect(OverlayKeyRouting.action(keyCode: 76, modifiers: []) == .copy)            // Enter
+        #expect(OverlayKeyRouting.action(keyCode: 8, modifiers: .command) == .copy)       // ⌘C
+        #expect(OverlayKeyRouting.action(keyCode: 8, modifiers: []) == nil)               // c puro
+        #expect(OverlayKeyRouting.action(keyCode: 8, modifiers: [.command, .shift]) == nil)
+        #expect(OverlayKeyRouting.action(keyCode: 53, modifiers: .command) == nil)
+        #expect(OverlayKeyRouting.action(keyCode: 53, modifiers: [], isEditingText: true) == nil) // campo de texto cuida do Esc
+    }
+
+    @Test func windowsLandExactlyOnEachScreenFrame() {
+        // Mac na origem + 2 externos à esquerda (o arranjo do dono): nenhum deslocamento duplicado.
+        let frames = [NSRect(x: 0, y: 0, width: 1512, height: 982), NSRect(x: -1920, y: 0, width: 1920, height: 1080), NSRect(x: -3840, y: 0, width: 1920, height: 1080),
+                      NSRect(x: 1512, y: -300, width: 2560, height: 1440)]
+        for f in frames { #expect(OverlayWindow.make(frame: f).frame == f) }
+    }
+
+    @Test func displayIndexMappingCoversEveryScreen() {
+        // NSScreen.screens em ordem diferente da lista ativa; um número desconhecido é omitido sem derrubar os outros.
+        let m = ScreenFreezer.displayIndexes(screenNumbers: [1, 5, 3, nil, 99], active: [1, 3, 5])
+        #expect(m.map(\.screen) == [0, 1, 2])
+        #expect(m.map(\.index) == [1, 3, 2])
+    }
+
+    private func overlay() -> (CaptureOverlayController, () -> [EditorOutcome]) {
+        let c = CaptureOverlayController()
+        var got: [EditorOutcome] = []
+        let ctx = CGContext(data: nil, width: 400, height: 300, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        _ = ctx
+        c.testFinish = { got.append($0) }
+        return (c, { got })
+    }
+
+    @Test func escCancelsAndCopyWithoutSelectionKeepsOpen() {
+        let (c, got) = overlay()
+        c.testOpen(width: 400, height: 300)
+        c.perform(.copy)                       // sem seleção: não fecha (beep)
+        #expect(c.isActive && got().isEmpty)
+        c.perform(.cancel)
+        #expect(!c.isActive)
+        if case .cancelled = got().first {} else { Issue.record("esperava .cancelled") }
+    }
+
+    @Test func copyKeyEqualsCopyButtonAndClosesOverlay() {
+        let (c, got) = overlay()
+        c.testOpen(width: 400, height: 300)
+        c.sessions[0].selection = CGRect(x: 10, y: 10, width: 100, height: 80)
+        c.perform(.copy)
+        #expect(!c.isActive)
+        if case .copy(let img) = got().first { #expect(img.width == 100 && img.height == 80) } else { Issue.record("esperava .copy") }
+    }
+
+    @Test func renderFailureClosesAndWarns() {
+        let (c, got) = overlay()
+        c.testOpen(width: 400, height: 300)
+        c.sessions[0].selection = CGRect(x: 5000, y: 5000, width: 10, height: 10)   // fora da imagem: render falha
+        c.perform(.copy)
+        #expect(!c.isActive)                   // nunca fica preso
+        if case .failed = got().first {} else { Issue.record("esperava .failed, veio \(String(describing: got().first))") }
+    }
+
+    @Test func failedOutcomeShowsMessage() {
+        // CaptureController.handle(.failed) avisa o usuário.
+        var msgs: [String] = []
+        let repo = try! ClipRepository(paths: StoragePaths(root: FileManager.default.temporaryDirectory.appendingPathComponent("clip-t-\(UUID().uuidString)")))
+        let cc = CaptureController(repository: repo, defaults: UserDefaults(suiteName: "clip.t.\(UUID().uuidString)")!, markOwnWrite: { _ in }, message: { msgs.append($0) })
+        cc.handle(.failed("falhou"))
+        #expect(msgs == ["falhou"])
+    }
+}
