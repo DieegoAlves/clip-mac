@@ -151,10 +151,10 @@ final class CardView: NSView {
         var opts: NSString.DrawingOptions = [.usesLineFragmentOrigin]
         if multiline { opts.insert(.truncatesLastVisibleLine) }
         if multiline {
-            str.draw(with: rect, options: opts)
+            str.draw(with: rect, options: opts, context: nil)
         } else {
             let h = str.size().height
-            str.draw(with: NSRect(x: rect.minX, y: rect.minY + (rect.height - h) / 2, width: rect.width, height: h), options: opts)
+            str.draw(with: NSRect(x: rect.minX, y: rect.minY + (rect.height - h) / 2, width: rect.width, height: h), options: opts, context: nil)
         }
     }
 

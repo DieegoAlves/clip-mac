@@ -19,9 +19,22 @@ public struct AccessibilityPermission: AccessibilityChecking {
         return AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    public static var settingsURL: URL {
-        URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
+    /// Painel de Ajustes a abrir. Até o macOS 27.2 a âncora `Privacy_Accessibility` é a lista certa.
+    /// A partir do 27.3 a Apple dividiu "Dispositivo e Acesso a Dados" em "Proteção de Sistema/Apps" e
+    /// "Acessibilidade" e NÃO há URL/âncora confirmada para o novo painel (nem sabemos em qual lista um app
+    /// que cola por ⌘V cairá) — então abrimos Privacidade e Segurança (raiz) e o texto guia o resto.
+    /// NÃO TESTADO no 27.3 (esta máquina é 27.2.1). Rever quando a Apple documentar os entitlements.
+    public static func settingsURL(for os: OperatingSystemVersion = ProcessInfo.processInfo.operatingSystemVersion) -> URL {
+        let splitPanes = (os.majorVersion, os.minorVersion) >= (27, 3)
+        return URL(string: splitPanes
+            ? "x-apple.systempreferences:com.apple.preference.security"
+            : "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
     }
+
+    public static var settingsURL: URL { settingsURL() }
+
+    /// Texto do aviso (sem insistir: o item já está copiado; o usuário aperta ⌘V).
+    public static let guideText = "Para o Clip colar sozinho no app da frente, conceda a permissão em Ajustes do Sistema › Privacidade e Segurança › Acessibilidade (ative “Clip”). No macOS 27.3 ou mais novo esse painel foi reorganizado: procure “Acessibilidade” ou “Proteção de Sistema e de Apps” dentro de Privacidade e Segurança. Depois de ativar, não precisa reiniciar o app."
 
     @MainActor public static func openSettings() { NSWorkspace.shared.open(settingsURL) }
 }

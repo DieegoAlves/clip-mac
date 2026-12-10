@@ -10,8 +10,10 @@ final class FakePasteboard: PasteboardReading, @unchecked Sendable {
     private var _changeCount = 0
     private var _reps: [RawRepresentation] = []
     private var _reads = 0
+    private var _access: PasteboardAccess = .allowed
 
     var changeCount: Int { lock.lock(); defer { lock.unlock() }; return _changeCount }
+    var access: PasteboardAccess { get { lock.lock(); defer { lock.unlock() }; return _access } set { lock.lock(); _access = newValue; lock.unlock() } }
     var readCount: Int { lock.lock(); defer { lock.unlock() }; return _reads }
 
     func copy(_ reps: [RawRepresentation]) {
