@@ -52,7 +52,9 @@ import CoreGraphics
     @Test func toolbarPlacement() {
         let size = CGSize(width: 400, height: 44)
         let below = SelectionGeometry.toolbarFrame(for: r, size: size, within: bounds)
-        #expect(below.minY == 210 && below.maxX == 300)
+        #expect(below.minY == 210 && below.minX == 0) // alinhada à direita da seleção, presa à borda
+        let wide = SelectionGeometry.toolbarFrame(for: CGRect(x: 100, y: 100, width: 600, height: 100), size: size, within: bounds)
+        #expect(wide.maxX == 700)
         let low = CGRect(x: 100, y: 700, width: 200, height: 90)
         let above = SelectionGeometry.toolbarFrame(for: low, size: size, within: bounds)
         #expect(above.maxY == 690)
@@ -204,8 +206,8 @@ import CoreGraphics
 
     @Test func fileNameFromDate() {
         let utc = TimeZone(identifier: "UTC")!
-        let date = Date(timeIntervalSince1970: 1_796_908_325) // 2026-12-10 13:52:05 UTC
-        #expect(SaveNaming.fileName(date: date, format: .png, timeZone: utc) == "Clip 2026-12-10 13.52.05.png")
+        let date = Date(timeIntervalSince1970: 1_796_908_325) // 2026-12-10 13.12.05 UTC
+        #expect(SaveNaming.fileName(date: date, format: .png, timeZone: utc) == "Clip 2026-12-10 13.12.05.png")
         #expect(SaveNaming.fileName(date: date, format: .jpeg, timeZone: utc).hasSuffix(".jpg"))
     }
 

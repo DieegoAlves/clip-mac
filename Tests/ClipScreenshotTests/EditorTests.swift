@@ -91,10 +91,10 @@ private func tempDefaults() -> UserDefaults {
         let it = AnnotationItem(kind: .rectangle, start: CGPoint(x: 5, y: 5), end: CGPoint(x: 50, y: 50), style: s.style)
         s.add(it)
         s.setColor(.green); s.setLineWidth(10)
-        #expect(s.selectedItem?.style.color == .green && s.selectedItem?.style.lineWidth == 10)
+        #expect(s.selectedItem?.style.color.hex == RGBAColor.green.hex && s.selectedItem?.style.lineWidth == 10)
         // lembrado numa nova sessão
         let s2 = EditorSession(base: baseImage(), selectionLocked: false, styleStore: AnnotationStyleStore(d))
-        #expect(s2.style.color == .green && s2.style.lineWidth == 10)
+        #expect(s2.style.color.hex == RGBAColor.green.hex && s2.style.lineWidth == 10)
         // desfazer volta a anotação ao estilo anterior
         s.undo()
         #expect(s.items.first?.style.lineWidth != 10) // voltou ao estilo anterior
