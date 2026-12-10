@@ -3,6 +3,7 @@ import ClipCore
 import ClipStorage
 import ClipCapture
 import ClipPaste
+import ClipScreenshot
 import ClipUI
 
 /// App de menu bar (agente, sem Dock): captura em segundo plano + painel (⇧⌘V) + ajustes.
@@ -16,12 +17,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var monitor: ClipboardMonitor!
     private var panel: PanelController!
     private var settingsWindow: SettingsWindowController!
+    private var captureController: CaptureController!
     private let hotKey = HotKeyManager()
     private let store = SettingsStore()
     private var signalSources: [DispatchSourceSignal] = []
     private let countItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let openItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var captureItems: [NSMenuItem] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Instância única: uma segunda cópia só abriria o mesmo banco em paralelo.
@@ -47,19 +50,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let paste = PasteService(repository: repository, markOwnWrite: { [weak monitor] cc in monitor?.markOwnWrite(changeCount: cc) })
         panel = PanelController(repository: repository, thumbs: thumbs, pasteService: paste)
-        settingsWindow = SettingsWindowController(hooks: .init(
+        captureController = CaptureController(
+            repository: repository, markOwnWrite: { [weak monitor] cc in monitor?.markOwnWrite(changeCount: cc) },
+            message: { Toast.show($0, duration: 4) })
+        captureController.setMaxItemBytes(Int64(store.maxItemMB) * 1024 * 1024)
+        panel.itemActions = { [weak self] item in
+            (self?.captureController.actions(for: item) ?? []).map { a in PanelItemAction(title: a.title, run: a.run) }
+        }
+        var settingsHooks = SettingsWindowController.Hooks(
             settingsChanged: { [weak self] in self?.applySettings() },
             applyShortcut: { [weak self] sc in self?.registerHotKey(sc) ?? false },
             isPaused: { [weak self] in self?.monitor.isPaused ?? false },
             setPaused: { [weak self] p in self?.setPaused(p) },
             eraseHistory: { [weak self] in self?.eraseHistory() },
             itemCount: { [weak self] in (try? self?.repository.count()) ?? 0 }
-        ))
+        )
+        settingsHooks.applyCaptureShortcut = { [weak self] mode, sc in self?.captureController.apply(sc, for: mode) ?? false }
+        settingsWindow = SettingsWindowController(hooks: settingsHooks)
 
         buildStatusItem()
         monitor.start()
         if !registerHotKey(store.shortcut) {
             Toast.show("O atalho \(store.shortcut.displayString) está em uso por outro app — troque em Ajustes.", duration: 6)
+        }
+        let refused = captureController.start()
+        if !refused.isEmpty {
+            Toast.show("Atalho de captura em uso por outro app (\(refused.map(\.title).joined(separator: ", "))) — troque em Ajustes.", duration: 6)
         }
         installDevSignals()
 
@@ -73,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         hotKey.unregister()
+        captureController?.stop()
         monitor?.stop()
     }
 
@@ -86,7 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return ok
     }
 
-    private func applySettings() { pipeline.settings = store.pipelineSettings() }
+    private func applySettings() {
+        pipeline.settings = store.pipelineSettings()
+        captureController.setMaxItemBytes(Int64(store.maxItemMB) * 1024 * 1024)
+    }
 
     private func setPaused(_ paused: Bool) {
         if paused { monitor.pause() } else { monitor.resume() }
@@ -154,6 +174,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let quit = NSMenuItem(title: "Sair do Clip", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(openItem)
+        for mode in CaptureMode.allCases {
+            let mi = NSMenuItem(title: mode.title, action: #selector(captureFromMenu(_:)), keyEquivalent: "")
+            mi.target = self
+            mi.representedObject = mode.rawValue
+            captureItems.append(mi)
+            menu.addItem(mi)
+        }
         menu.addItem(newBoard)
         menu.addItem(.separator())
         menu.addItem(countItem)
@@ -173,6 +200,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let n = (try? repository.count()) ?? 0
         countItem.title = n == 1 ? "1 item no histórico" : "\(n) itens no histórico"
         openItem.title = "Abrir painel (\(hotKey.registered?.displayString ?? store.shortcut.displayString))"
+        for mi in captureItems {
+            if let m = (mi.representedObject as? String).flatMap(CaptureMode.init(rawValue:)) {
+                mi.title = "\(m.title) (\(captureController?.displayShortcut(for: m) ?? m.defaultShortcut.displayString))"
+            }
+        }
         let paused = monitor?.isPaused ?? false
         pauseItem.title = paused ? "Retomar captura" : "Pausar captura"
         let symbol = paused ? "pause.circle" : "paperclip"
@@ -181,6 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         button?.toolTip = paused ? "Clip — captura pausada" : "Clip — captura ativa"
     }
 
+    @objc private func captureFromMenu(_ s: NSMenuItem) {
+        if let m = (s.representedObject as? String).flatMap(CaptureMode.init(rawValue:)) { captureController.capture(m) }
+    }
     @objc private func openPanel() { panel.show() }
     @objc private func newPinboard() { panel.createPinboardFlow(pinning: nil) }
     @objc private func openSettings() { settingsWindow.show() }
