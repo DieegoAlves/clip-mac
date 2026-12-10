@@ -1,5 +1,6 @@
 import AppKit
 import ImageIO
+import Darwin
 import ClipCore
 import ClipStorage
 import ClipCapture
@@ -86,7 +87,14 @@ public final class CaptureController {
 
     static let helpSeenKey = "captureHelpSeen"
 
+    /// Devolve ao sistema as páginas livres dos buffers de imagem (PNG/bitmap) pouco depois da ação: o pico de RAM
+    /// de uma captura não fica retido no processo em repouso.
+    private func relaxMemory() {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { _ = malloc_zone_pressure_relief(nil, 0) }
+    }
+
     private func deliver(_ s: CaptureStore.Stored) {
+        defer { relaxMemory() }
         let cc = PasteboardWriter().write([s.representation])
         markOwnWrite(cc)
         var text = s.wasDuplicate ? "Captura idêntica já estava no histórico — copiada." : "Captura salva no histórico e copiada."
@@ -122,6 +130,7 @@ public final class CaptureController {
                     return .success(text)
                 } catch { return .failure(error) }
             }.value
+            relaxMemory()
             switch result {
             case .success(let text) where text.isEmpty: message("Nenhum texto encontrado na imagem.")
             case .success(let text):
