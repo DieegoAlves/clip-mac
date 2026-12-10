@@ -17,6 +17,8 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
         public var setPaused: (Bool) -> Void
         public var eraseHistory: () -> Void
         public var itemCount: () -> Int
+        /// Troca o atalho de um modo de captura de tela; `false` = recusado. `nil` = seção oculta.
+        public var applyCaptureShortcut: ((CaptureMode, KeyShortcut) -> Bool)?
         public init(settingsChanged: @escaping () -> Void, applyShortcut: @escaping (KeyShortcut) -> Bool,
                     isPaused: @escaping () -> Bool, setPaused: @escaping (Bool) -> Void,
                     eraseHistory: @escaping () -> Void, itemCount: @escaping () -> Int) {
@@ -35,6 +37,7 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
     private var apps: [(id: String, isDefault: Bool)] = []
     private let countLabel = NSTextField(labelWithString: "")
     private var kindChecks: [NSButton] = []
+    private var captureSection: CaptureSettingsSection?
 
     public init(hooks: Hooks) { self.hooks = hooks }
 
@@ -57,6 +60,8 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
 
     public func windowWillClose(_ notification: Notification) {
         stopRecording()
+        captureSection?.stop()
+        captureSection = nil
         window?.contentView = nil
         window = nil
         kindChecks = []
@@ -96,6 +101,14 @@ public final class SettingsWindowController: NSObject, NSWindowDelegate, NSTable
         row.spacing = 8
         stack.addArrangedSubview(row)
         stack.addArrangedSubview(label("Clique no botão e pressione a nova combinação (precisa de ⌘, ⌃ ou ⌥). Esc cancela.", secondary: true))
+
+        // Captura de tela (atalhos por modo)
+        if let applyCapture = hooks.applyCaptureShortcut {
+            let section = CaptureSettingsSection(panelShortcut: { [store] in store.shortcut }, apply: applyCapture)
+            captureSection = section
+            stack.addArrangedSubview(separator())
+            section.build().forEach { stack.addArrangedSubview($0) }
+        }
 
         // Geral
         stack.addArrangedSubview(separator())

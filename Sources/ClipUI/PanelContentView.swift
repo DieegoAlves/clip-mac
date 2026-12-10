@@ -6,6 +6,20 @@ protocol PanelContentDelegate: AnyObject {
     func panelPaste(_ item: ClipItem, mode: PasteMode)
     func panelNewPinboard(for item: ClipItem?)
     func panelDeletePinboard(_ board: Pinboard)
+    func panelItemActions(for item: ClipItem) -> [PanelItemAction]
+}
+
+/// Ação extra no menu de contexto do card (ex.: OCR e anotação das capturas), fornecida por quem monta o app.
+public struct PanelItemAction {
+    public let title: String
+    public let run: @MainActor () -> Void
+    public init(title: String, run: @escaping @MainActor () -> Void) { self.title = title; self.run = run }
+}
+
+@MainActor
+final class ItemActionBox: NSObject {
+    let run: @MainActor () -> Void
+    init(_ run: @escaping @MainActor () -> Void) { self.run = run }
 }
 
 /// Item reciclado do NSCollectionView: um `CardView` + a tarefa de carregar o thumbnail (cancelada ao sair
@@ -309,6 +323,11 @@ final class PanelContentView: NSVisualEffectView, NSCollectionViewDataSource, NS
             unpinItem.submenu = unpinMenu
             menu.addItem(unpinItem)
         }
+        let extra = delegate?.panelItemActions(for: item) ?? []
+        if !extra.isEmpty {
+            menu.addItem(.separator())
+            for a in extra { add(a.title, #selector(menuExtra(_:)), object: ItemActionBox(a.run), to: menu) }
+        }
         menu.addItem(.separator())
         add("Excluir", #selector(menuDelete(_:)), object: item.id, to: menu)
         return menu
@@ -325,6 +344,7 @@ final class PanelContentView: NSVisualEffectView, NSCollectionViewDataSource, NS
     }
     @objc private func menuPaste(_ s: NSMenuItem) { if let it = item(s.representedObject) { delegate?.panelPaste(it, mode: .original) } }
     @objc private func menuPastePlain(_ s: NSMenuItem) { if let it = item(s.representedObject) { delegate?.panelPaste(it, mode: .plainText) } }
+    @objc private func menuExtra(_ s: NSMenuItem) { (s.representedObject as? ItemActionBox)?.run() }
     @objc private func menuPin(_ s: NSMenuItem) { if let (it, b) = pair(s.representedObject) { model.pin(it, to: b) } }
     @objc private func menuUnpin(_ s: NSMenuItem) { if let (it, b) = pair(s.representedObject) { model.unpin(it, from: b) } }
     @objc private func menuNewBoard(_ s: NSMenuItem) { delegate?.panelNewPinboard(for: item(s.representedObject)) }

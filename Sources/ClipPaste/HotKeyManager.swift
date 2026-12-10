@@ -23,7 +23,12 @@ public final class HotKeyManager {
         self.onTrigger = onTrigger
         if handlerRef == nil {
             var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                // Outros atalhos do app (capturas de tela) têm id próprio: este handler só trata o id 1.
+                var hk = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                  MemoryLayout<EventHotKeyID>.size, nil, &hk)
+                guard hk.id == 1 else { return OSStatus(eventNotHandledErr) }
                 DispatchQueue.main.async { MainActor.assumeIsolated { HotKeyManager.current?.onTrigger?() } }
                 return noErr
             }, 1, &spec, nil, &handlerRef)

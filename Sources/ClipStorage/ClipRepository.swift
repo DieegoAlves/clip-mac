@@ -7,7 +7,7 @@ public final class ClipRepository: @unchecked Sendable {
     public static let defaultInlineThreshold = 64 * 1024
     static let schemaVersion = 2
 
-    private let db: SQLiteDatabase
+    let db: SQLiteDatabase
     private let blobs: BlobStore
     private let inlineThreshold: Int
 

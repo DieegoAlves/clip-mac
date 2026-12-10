@@ -28,6 +28,8 @@ public final class PanelController: NSObject, PanelContentDelegate {
     /// Tempo (s) de ⇧⌘V → primeiro frame útil desenhado; usado pelo benchmark e por `--bench`.
     public var onOpenMeasured: ((TimeInterval) -> Void)?
     public var onClosed: (() -> Void)?
+    /// Ações extras do menu de contexto por item (capturas: OCR/anotar). Fornecidas pelo app; `nil` = nenhuma.
+    public var itemActions: ((ClipItem) -> [PanelItemAction])?
 
     public init(repository: ClipRepository, thumbs: ThumbnailStore, pasteService: PasteService) {
         self.repository = repository
@@ -211,6 +213,7 @@ public final class PanelController: NSObject, PanelContentDelegate {
     // MARK: PanelContentDelegate
 
     func panelPaste(_ item: ClipItem, mode: PasteMode) { paste(item, mode: mode) }
+    func panelItemActions(for item: ClipItem) -> [PanelItemAction] { itemActions?(item) ?? [] }
 
     func panelNewPinboard(for item: ClipItem?) {
         createPinboardFlow(pinning: item)
