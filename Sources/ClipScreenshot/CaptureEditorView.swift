@@ -30,7 +30,6 @@ final class CaptureEditorView: NSView, NSTextFieldDelegate {
     private var editor: NSTextField?
     private var editingID: UUID?
     private var editingOrigin = CGPoint.zero
-    private let baseLayerView = NSView()
     private var tracking: NSTrackingArea?
 
     override var isFlipped: Bool { true }
@@ -44,14 +43,6 @@ final class CaptureEditorView: NSView, NSTextFieldDelegate {
         self.scale = max(1, scale)
         let size = NSSize(width: CGFloat(session.base.width) / self.scale, height: CGFloat(session.base.height) / self.scale)
         super.init(frame: NSRect(origin: .zero, size: size))
-        baseLayerView.wantsLayer = true
-        baseLayerView.layer?.contents = session.base
-        baseLayerView.layer?.contentsGravity = .resize
-        baseLayerView.layer?.contentsScale = self.scale
-        baseLayerView.layer?.magnificationFilter = .nearest
-        baseLayerView.frame = bounds
-        baseLayerView.autoresizingMask = [.width, .height]
-        addSubview(baseLayerView, positioned: .below, relativeTo: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -450,4 +441,30 @@ final class CaptureEditorView: NSView, NSTextFieldDelegate {
 
 extension EditorSession {
     func deleteSelectedIfID(_ id: UUID) { selectedID = id; deleteSelected() }
+}
+
+/// Imagem-base (camada, barata de redesenhar) por baixo + o editor transparente por cima.
+@MainActor
+final class EditorCanvas: NSView {
+    let editor: CaptureEditorView
+    private let baseView = NSView()
+
+    override var isFlipped: Bool { true }
+    var scale: CGFloat { editor.scale }
+
+    init(session: EditorSession, actions: EditorActions, mode: CaptureEditorView.Mode, scale: CGFloat) {
+        editor = CaptureEditorView(session: session, actions: actions, mode: mode, scale: scale)
+        super.init(frame: editor.frame)
+        baseView.wantsLayer = true
+        baseView.layer?.contents = session.base
+        baseView.layer?.contentsGravity = .resize
+        baseView.layer?.contentsScale = editor.scale
+        baseView.frame = bounds
+        baseView.autoresizingMask = [.width, .height]
+        addSubview(baseView)
+        editor.frame = bounds
+        editor.autoresizingMask = [.width, .height]
+        addSubview(editor)
+    }
+    required init?(coder: NSCoder) { fatalError() }
 }

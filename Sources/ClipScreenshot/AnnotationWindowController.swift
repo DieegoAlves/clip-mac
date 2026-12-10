@@ -25,10 +25,10 @@ public final class AnnotationWindowController: NSObject, NSWindowDelegate {
             saveAs: { [weak self] in self?.complete { .saveAs($0) } },
             cancel: { [weak self] in self?.window?.close() })
         let s = scale ?? max(1, NSScreen.main?.backingScaleFactor ?? 2)
-        let view = CaptureEditorView(session: session, actions: actions, mode: .fixed, scale: s)
+        let view = EditorCanvas(session: session, actions: actions, mode: .fixed, scale: s)
         let bar = EditorToolbarView(session: session, actions: actions)
         toolbar = bar
-        session.onChange = { [weak view, weak bar] in view?.refresh(); bar?.refresh() }
+        session.onChange = { [weak view, weak bar] in view?.editor.refresh(); bar?.refresh() }
 
         let scroll = NSScrollView()
         scroll.documentView = view
@@ -60,7 +60,7 @@ public final class AnnotationWindowController: NSObject, NSWindowDelegate {
         window = w
         NSApp.activate()
         w.makeKeyAndOrderFront(nil)
-        w.makeFirstResponder(view)
+        w.makeFirstResponder(view.editor)
     }
 
     private func complete(_ make: (CGImage) -> EditorOutcome) {

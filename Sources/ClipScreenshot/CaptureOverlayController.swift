@@ -1,6 +1,9 @@
 import AppKit
 import ClipCore
 
+/// Raiz com origem no topo (mesmas coordenadas do editor) para posicionar a barra.
+final class FlippedRootView: NSView { override var isFlipped: Bool { true } }
+
 final class OverlayWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
@@ -20,7 +23,7 @@ public enum EditorOutcome {
 public final class CaptureOverlayController {
     private struct Panel {
         let window: OverlayWindow
-        let view: CaptureEditorView
+        let view: EditorCanvas
         let toolbar: EditorToolbarView
         let session: EditorSession
     }
@@ -49,19 +52,19 @@ public final class CaptureOverlayController {
             w.isReleasedWhenClosed = false
             w.acceptsMouseMovedEvents = true
             w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
-            let view = CaptureEditorView(session: session, actions: actions, mode: .region, scale: f.scale)
+            let view = EditorCanvas(session: session, actions: actions, mode: .region, scale: f.scale)
             view.frame = NSRect(origin: .zero, size: f.screen.frame.size)
             view.autoresizingMask = [.width, .height]
             let toolbar = EditorToolbarView(session: session, actions: actions)
             toolbar.isHidden = true
-            let root = NSView(frame: view.frame)
+            let root = FlippedRootView(frame: view.frame)
             root.addSubview(view)
             root.addSubview(toolbar)
             w.contentView = root
             toolbar.setFrameSize(toolbar.preferredSize)
-            session.onChange = { [weak view, weak toolbar] in view?.refresh(); toolbar?.refresh() }
-            view.onSelectionStarted = { [weak self, weak session] in self?.clearOthers(except: session) }
-            view.onSelectionSettled = { [weak view, weak toolbar] rect, dragging in
+            session.onChange = { [weak view, weak toolbar] in view?.editor.refresh(); toolbar?.refresh() }
+            view.editor.onSelectionStarted = { [weak self, weak session] in self?.clearOthers(except: session) }
+            view.editor.onSelectionSettled = { [weak view, weak toolbar] rect, dragging in
                 guard let view, let toolbar else { return }
                 if dragging || rect == nil { toolbar.isHidden = true; return }
                 Self.placeToolbar(toolbar, in: view, selection: rect!)
@@ -72,11 +75,11 @@ public final class CaptureOverlayController {
         for p in panels { p.window.orderFrontRegardless() }
         if let key = panels.first(where: { $0.window.screen == NSScreen.main || $0.window.frame.contains(NSEvent.mouseLocation) }) ?? panels.first {
             key.window.makeKeyAndOrderFront(nil)
-            key.window.makeFirstResponder(key.view)
+            key.window.makeFirstResponder(key.view.editor)
         }
     }
 
-    private static func placeToolbar(_ toolbar: EditorToolbarView, in view: CaptureEditorView, selection: CGRect) {
+    private static func placeToolbar(_ toolbar: EditorToolbarView, in view: EditorCanvas, selection: CGRect) {
         let s = CGRect(x: selection.minX / view.scale, y: selection.minY / view.scale, width: selection.width / view.scale, height: selection.height / view.scale)
         let size = toolbar.preferredSize
         toolbar.frame = SelectionGeometry.toolbarFrame(for: s, size: size, within: view.bounds.insetBy(dx: 8, dy: 8))
@@ -89,7 +92,7 @@ public final class CaptureOverlayController {
         for p in panels where p.session !== s {
             p.session.selection = nil
             p.toolbar.isHidden = true
-            p.view.refresh()
+            p.view.editor.refresh()
         }
     }
 
@@ -105,8 +108,8 @@ public final class CaptureOverlayController {
         for p in panels {
             p.toolbar.teardown()
             p.session.onChange = nil
-            p.view.onSelectionSettled = nil
-            p.view.onSelectionStarted = nil
+            p.view.editor.onSelectionSettled = nil
+            p.view.editor.onSelectionStarted = nil
             p.window.contentView = nil
             p.window.orderOut(nil)
         }
