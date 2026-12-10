@@ -24,6 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let countItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let openItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let cancelCaptureItem = NSMenuItem(title: "Cancelar captura", action: nil, keyEquivalent: "")
     private let accessWarnItem = NSMenuItem(title: "⚠︎ Clip não consegue ler a área de transferência — abrir Ajustes", action: nil, keyEquivalent: "")
     private var captureItems: [NSMenuItem] = []
 
@@ -134,6 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         source(SIGUSR1) { [weak self] in self?.panel.toggle() }
         source(SIGUSR2) { [weak self] in self?.runBenchmark() }
+        source(SIGURG) { [weak self] in self?.captureController.capture(.area) } // `kill -URG <pid>` = captura de área (testes)
     }
 
     private func runBenchmark() {
@@ -177,6 +179,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quit.target = self
         accessWarnItem.target = self
         accessWarnItem.action = #selector(openPasteboardSettings)
+        cancelCaptureItem.target = self
+        cancelCaptureItem.action = #selector(cancelCapture)
+        cancelCaptureItem.isHidden = true
+        menu.addItem(cancelCaptureItem)
         menu.addItem(accessWarnItem)
         menu.addItem(openItem)
         for mode in CaptureMode.allCases {
@@ -206,6 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         countItem.title = n == 1 ? "1 item no histórico" : "\(n) itens no histórico"
         openItem.title = "Abrir painel (\(hotKey.registered?.displayString ?? store.shortcut.displayString))"
         monitor?.refreshAccess()
+        cancelCaptureItem.isHidden = !(captureController?.isCapturingArea ?? false)
         accessWarnItem.isHidden = !(monitor?.isAccessBlocked ?? false)
         for mi in captureItems {
             if let m = (mi.representedObject as? String).flatMap(CaptureMode.init(rawValue:)) {
@@ -223,6 +230,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func captureFromMenu(_ s: NSMenuItem) {
         if let m = (s.representedObject as? String).flatMap(CaptureMode.init(rawValue:)) { captureController.capture(m) }
     }
+    /// Saída garantida do overlay de captura de área (funciona mesmo sem teclado/ativação).
+    @objc private func cancelCapture() { captureController.cancelAreaCapture() }
     @objc private func openPanel() { panel.show() }
     @objc private func newPinboard() { panel.createPinboardFlow(pinning: nil) }
     @objc private func openSettings() { settingsWindow.show() }

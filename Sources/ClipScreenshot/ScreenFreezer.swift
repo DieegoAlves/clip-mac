@@ -18,9 +18,16 @@ public enum ScreenFreezer {
         CGGetActiveDisplayList(0, nil, &count)
         var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
         CGGetActiveDisplayList(count, &ids, &count)
-        return NSScreen.screens.compactMap { s in
-            guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
-                  let i = ids.firstIndex(of: CGDirectDisplayID(n.uint32Value)) else { return nil }
+        let screens = NSScreen.screens
+        let numbers = screens.map { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber).map { CGDirectDisplayID($0.uint32Value) } }
+        return displayIndexes(screenNumbers: numbers, active: ids).map { (screens[$0.screen], $0.index) }
+    }
+
+    /// Mapeamento puro: para cada tela (pela ordem de `NSScreen.screens`, com seu NSScreenNumber), o índice 1-based do
+    /// display na lista ativa (o `-D n` do screencapture). Telas sem número ou fora da lista ativa são omitidas.
+    static func displayIndexes(screenNumbers: [CGDirectDisplayID?], active: [CGDirectDisplayID]) -> [(screen: Int, index: Int)] {
+        screenNumbers.enumerated().compactMap { (s, n) in
+            guard let n, let i = active.firstIndex(of: n) else { return nil }
             return (s, i + 1)
         }
     }

@@ -34,6 +34,8 @@ final class CaptureEditorView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
+    /// O overlay não pode engolir o 1º clique (janela ainda não-chave / app recém-ativado).
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var isOpaque: Bool { false }
 
     init(session: EditorSession, actions: EditorActions, mode: Mode, scale: CGFloat) {

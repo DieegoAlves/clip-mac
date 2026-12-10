@@ -2,7 +2,13 @@ import AppKit
 import ClipCore
 
 /// Botão de ícone (SF Symbol) com estado ligado/desligado e dica.
+/// Botão que age já no primeiro clique, mesmo com a janela ainda não-chave.
+final class FirstMouseButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
 final class IconButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     var isOn = false { didSet { updateLook() } }
     init(symbol: String, label: String, target: AnyObject?, action: Selector) {
         super.init(frame: NSRect(x: 0, y: 0, width: 32, height: 30))
@@ -31,6 +37,7 @@ final class IconButton: NSButton {
 
 /// Bolinha de cor da paleta.
 final class SwatchButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     let color: RGBAColor?
     var isOn = false { didSet { needsDisplay = true } }
     init(color: RGBAColor?, label: String, target: AnyObject?, action: Selector) {
@@ -119,7 +126,7 @@ final class EditorToolbarView: NSVisualEffectView {
         let cancel = IconButton(symbol: "xmark", label: "Cancelar (Esc)", target: self, action: #selector(cancelTapped))
         let save = IconButton(symbol: "square.and.arrow.down", label: "Salvar na pasta padrão (⌘S)", target: self, action: #selector(saveTapped))
         let saveAs = IconButton(symbol: "folder", label: "Salvar como… (⇧⌘S)", target: self, action: #selector(saveAsTapped))
-        let copy = NSButton(title: "Copiar", target: self, action: #selector(copyTapped))
+        let copy = FirstMouseButton(title: "Copiar", target: self, action: #selector(copyTapped))
         copy.bezelStyle = .rounded
         copy.bezelColor = .controlAccentColor
         copy.toolTip = "Copiar para a área de transferência e o histórico (Enter)"

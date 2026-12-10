@@ -95,6 +95,11 @@ public final class CaptureController {
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { _ = malloc_zone_pressure_relief(nil, 0) }
     }
 
+    /// Há um overlay de captura de área aberto (para o item “Cancelar captura” do menu).
+    public var isCapturingArea: Bool { overlay?.isActive ?? false }
+    /// Fecha o overlay de captura de área, se aberto (saída garantida mesmo sem teclado).
+    public func cancelAreaCapture() { overlay?.cancel() }
+
     private func deliver(_ s: CaptureStore.Stored) {
         defer { relaxMemory() }
         let cc = PasteboardWriter().write([s.representation])
@@ -164,6 +169,7 @@ public final class CaptureController {
         defer { relaxMemory() }
         switch outcome {
         case .cancelled: return
+        case .failed(let why): message(why)
         case .copy(let img):
             guard let png = AnnotationRenderer.png(img) else { return message("Não foi possível gerar a imagem.") }
             storeAndDeliver(png: png, prefix: nil)

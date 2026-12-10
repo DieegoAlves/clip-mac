@@ -21,6 +21,7 @@ MainActor.assumeIsolated {
             overlay.present(frozen) { outcome in
                 switch outcome {
                 case .cancelled: print("resultado: cancelado")
+                case .failed(let why): print("resultado: falhou — \(why)")
                 case .copy(let i): print("resultado: copiar \(i.width)x\(i.height)"); write(i, out)
                 case .save(let i): print("resultado: salvar \(i.width)x\(i.height)"); write(i, out)
                 case .saveAs(let i): print("resultado: salvar como \(i.width)x\(i.height)"); write(i, out)
