@@ -36,12 +36,62 @@ final class CaptureSettingsSection: NSObject {
             row.spacing = 8
             views.append(row)
         }
-        let help = NSTextField(wrappingLabelWithString: "A imagem entra no histórico (etiqueta “Captura”) e é copiada. Clique com o botão direito no card para “Copiar texto da imagem” (OCR) ou “Anotar imagem…”. Padrões ⌃⌥⌘ 4/5/3 não colidem com ⇧⌘3/4/5 do macOS.")
+        views.append(saveRow())
+        let help = NSTextField(wrappingLabelWithString: "Em “Capturar área” você seleciona, ajusta a seleção, anota e escolhe Copiar (Enter), Salvar (⌘S) ou Salvar como… (⇧⌘S). A imagem sempre entra no histórico (etiqueta “Captura”). Clique com o botão direito num card de imagem para “Copiar texto da imagem” (OCR) ou “Editar imagem…”. Padrões ⌃⌥⌘ 4/5/3 não colidem com ⇧⌘3/4/5 do macOS.")
         help.font = .systemFont(ofSize: 11)
         help.textColor = .secondaryLabelColor
         help.preferredMaxLayoutWidth = 470
         views.append(help)
         return views
+    }
+
+    // MARK: Salvar em arquivo (pasta e formato padrão)
+
+    private let saveFolderLabel = NSTextField(labelWithString: "")
+    private let formatPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+
+    private func saveRow() -> NSView {
+        let name = NSTextField(labelWithString: "Salvar capturas em")
+        name.widthAnchor.constraint(equalToConstant: 150).isActive = true
+        saveFolderLabel.lineBreakMode = .byTruncatingMiddle
+        saveFolderLabel.font = .systemFont(ofSize: 12)
+        saveFolderLabel.widthAnchor.constraint(equalToConstant: 170).isActive = true
+        let choose = NSButton(title: "Escolher…", target: self, action: #selector(chooseFolder))
+        formatPopup.addItems(withTitles: ImageFileFormat.allCases.map(\.title))
+        formatPopup.target = self
+        formatPopup.action = #selector(formatChanged)
+        formatPopup.setAccessibilityLabel("Formato do arquivo salvo")
+        refreshSave()
+        let row = NSStackView(views: [name, saveFolderLabel, choose, formatPopup])
+        row.spacing = 8
+        return row
+    }
+
+    private func refreshSave() {
+        let s = CaptureSaveSettings.load()
+        saveFolderLabel.stringValue = (s.folder.path as NSString).abbreviatingWithTildeInPath
+        saveFolderLabel.toolTip = s.folder.path
+        formatPopup.selectItem(at: ImageFileFormat.allCases.firstIndex(of: s.format) ?? 0)
+    }
+
+    @objc private func chooseFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Usar esta pasta"
+        p.directoryURL = CaptureSaveSettings.load().folder.deletingLastPathComponent()
+        guard p.runModal() == .OK, let url = p.url else { return }
+        var s = CaptureSaveSettings.load()
+        s.folder = url
+        s.save()
+        refreshSave()
+    }
+
+    @objc private func formatChanged() {
+        var s = CaptureSaveSettings.load()
+        s.format = ImageFileFormat.allCases[max(0, formatPopup.indexOfSelectedItem)]
+        s.save()
     }
 
     func stop() {
