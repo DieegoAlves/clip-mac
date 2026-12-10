@@ -30,6 +30,7 @@ let package = Package(
         .library(name: "ClipPaste", targets: ["ClipPaste"]),
         .library(name: "ClipUI", targets: ["ClipUI"]),
         .executable(name: "clip-seed", targets: ["ClipSeed"]),
+        .executable(name: "clip-editor-live", targets: ["ClipEditorLive"]),
     ],
     targets: [
         // Domínio puro: modelos, detecção de kind, hash, regras de privacidade (sem UI, sem I/O).
@@ -48,6 +49,8 @@ let package = Package(
         .executableTarget(name: "Clip", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipScreenshot", "ClipPaste", "ClipUI"]),
         // Ferramenta de dev: gera histórico sintético (10k/50k itens) e mede a busca FTS5. Não vai no .app.
         .executableTarget(name: "ClipSeed", dependencies: ["ClipCore", "ClipStorage"]),
+        // Ferramenta de dev: abre o overlay de captura de área sozinho, para teste manual/evidência. Não vai no .app.
+        .executableTarget(name: "ClipEditorLive", dependencies: ["ClipScreenshot"]),
         .testTarget(name: "ClipCoreTests", dependencies: ["ClipCore"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
         .testTarget(name: "ClipStorageTests", dependencies: ["ClipCore", "ClipStorage"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),
         .testTarget(name: "ClipPasteTests", dependencies: ["ClipCore", "ClipStorage", "ClipCapture", "ClipPaste"], swiftSettings: testSwiftSettings, linkerSettings: testLinkerSettings),

@@ -28,10 +28,29 @@ Testado em macOS 27.2.1 (Apple Silicon, tela 3024×1964 Retina), disparado do te
 ## OCR sob demanda
 Menu do card (imagens) → "Copiar texto da imagem": Vision `.fast`, imagem reduzida a ≤ 4096 px, texto ≤ 8 KB gravado em `preview_text` (o trigger FTS5 existente reindexa → a busca acha a captura pelo texto). Sem mudança de esquema. Nunca automático. O texto copiado entra no histórico como item de texto normal (o monitor o captura).
 
-## Anotação
-Menu do card (imagens) → "Anotar imagem…": janela simples (seta, retângulo, texto, desfoque/pixelização, desfazer). "Salvar" gera **um novo item** (o original é mantido) e copia o resultado.
+## Editor de captura de área (branch `feat/editor-captura`)
+
+**Captura de área agora é própria** (janela e tela cheia continuam com o `screencapture` do sistema).
+1. Atalho → `ScreenFreezer`: um `screencapture -x -D n` por monitor (mesma permissão de Gravação de Tela de antes; nada novo) → uma `CGImage` por tela, com o fator pixels/ponto real (Retina 2×, monitores 1× misturados).
+2. `CaptureOverlayController`: uma janela sem borda por monitor (nível `screenSaver`) com a imagem congelada, escurecida fora da seleção. Arrastar cria a seleção; depois dela dá para **mover** (arrastar o miolo), **redimensionar** pelas 8 alças (cantos e lados) e ver as **dimensões em pixels** reais. Esc cancela. Só uma região por vez (começar em outro monitor limpa a anterior).
+3. Barra de ferramentas junto à seleção (abaixo; acima se não couber; dentro se a seleção cobre tudo): Selecionar/mover, Seta, Linha, Retângulo, Elipse, Destaque, Desfoque, Pixelizar, Texto, Passo numerado (1, 2, 3…), desfazer/refazer (⌘Z / ⇧⌘Z), apagar (⌫), Cancelar, Salvar (⌘S), Salvar como… (⇧⌘S), Copiar (Enter, ⌘C). ⇧ ao desenhar trava 45°/quadrado. Setas do teclado empurram a anotação selecionada (⇧ = 10 px).
+4. Cada anotação se seleciona (modo Selecionar), move, redimensiona por alças (seta/linha: as duas pontas; texto/passo: o canto escala a fonte) e apaga. Duplo clique num texto edita. Cada gesto é **um** passo de desfazer.
+5. **Cor** (paleta de 8 + seletor de cor do sistema `NSColorPanel`), **espessura** (2/4/6/10 px) e **fonte** do texto (16–56). Valem para a próxima anotação e para a selecionada; a última escolha é lembrada (`editor.color/lineWidth/fontSize` em UserDefaults).
+6. **Ações finais**: Copiar → PNG na área de transferência + histórico (como antes). Salvar → arquivo na pasta padrão (`~/Pictures/Clip`, configurável nos Ajustes, junto com PNG/JPEG), nome `Clip AAAA-MM-DD HH.mm.ss.png` (nunca sobrescreve: acrescenta ` 2`, ` 3`…) **e** registra no histórico. Salvar como… abre o `NSSavePanel` (formato pela extensão). O recorte é exportado em resolução original com as anotações desenhadas por cima.
+7. **Editar imagem…** (menu do card de imagem, antes “Anotar imagem…”) abre a **mesma sessão/editor** numa janela (barra no topo, imagem inteira como região). Copiar/Salvar geram um **novo** item; o original é mantido.
+
+Arquitetura: lógica pura em `ClipCore` (`SelectionGeometry`, `AnnotationItem/Document`, `AnnotationStyleStore`, `CaptureSaveSettings`, `SaveNaming`; testada sem AppKit) e AppKit em `ClipScreenshot` (`EditorSession`, `CaptureEditorView` + `EditorCanvas`, `EditorToolbarView`, `AnnotationRenderer`, `CaptureOverlayController`, `AnnotationWindowController`, `CaptureFileWriter`). Nada disso existe em repouso: sessão, janelas, barra e imagens são criadas ao acionar e soltas ao fechar (+ `malloc_zone_pressure_relief` 2 s depois). Sem bibliotecas de terceiros, sem rede.
+
+Detalhe que custou caro: o Clip é app de barra de menus (`accessory`); um atalho global não o torna “ativo”, então a janela do overlay não virava janela-chave e Esc/Enter/⌘Z/texto não chegavam. `CaptureOverlayController.activateApp()` ativa explicitamente (verificado ao vivo com `clip-editor-live`: ativo e Esc cancela).
+
+Limites conhecidos: desfoque é “reduzir e ampliar suavizando” (não gaussiano; use Pixelizar para ocultar texto com mais segurança); texto é de uma linha; a barra não é arrastável; o overlay de vários monitores usa ~100 MB **enquanto aberto** (3 telas, 1 Retina + 2 Full HD) e devolve ao fechar. Desenvolvimento: `swift run clip-editor-live [saida.png]` abre só o overlay (sem Clip.app, sem banco); `CLIP_EVIDENCE_DIR=docs/captura-editor swift test --filter EvidenceTests` regenera as imagens em `docs/captura-editor/`.
 
 ## Medições (release, dados em diretório temporário, 60 s em repouso, `Scripts/perf-soak`-equivalente com o PID do binário de teste)
 - ANTES (main 88fa08c): CPU 0,033 % · footprint 14,27 MB · 5 threads
 - DEPOIS (esta branch): CPU 0,017 % · footprint 14,05 MB · 5 threads
 - Após 3 capturas de 3 MB: footprint ~19,7 MB, estável (sem crescimento entre capturas), `malloc_zone_pressure_relief` 2 s depois de cada ação.
+
+## Medições do editor (release, dados em diretório temporário, 25 s em repouso)
+- ANTES (main 31689a5): footprint 15 MB · CPU 0,0 %
+- DEPOIS (feat/editor-captura): footprint 14 MB · CPU 0,0 % (nada novo roda em repouso)
+- Overlay aberto em 3 monitores (`clip-editor-live`): 99 MB de pico, transitório.
