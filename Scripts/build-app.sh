@@ -7,10 +7,10 @@
 #   CLIP_SIGN_IDENTITY="Nome"            # identidade de assinatura (padrão: "Clip Local Signing")
 #
 # Assinatura: usa a identidade estável de Scripts/make-signing-cert.sh (precisa estar confiada:
-# `make-signing-cert.sh --trust`, interativo). Se não houver identidade VÁLIDA, cai para ad-hoc
-# (`-s -`) e AVISA. O ad-hoc usa requisito designado fixo (`identifier "app.clip.mac"`) em vez do
-# cdhash, para o requisito não mudar a cada build; se o TCC honra isso para Acessibilidade será
-# verificado na F2 (colar via CGEvent). Veja docs/DECISIONS.md D-06.
+# `make-signing-cert.sh --trust`, interativo). Se não houver identidade VÁLIDA o build PARA (exit 3) —
+# nunca gera certificado novo nem cai para ad-hoc sozinho, porque trocar a identidade invalida as
+# permissões do TCC (Acessibilidade, Colar de outros apps). Ad-hoc só com CLIP_ALLOW_ADHOC=1 (teste,
+# use com --no-install). Veja docs/DECISIONS.md D-06 e README › Backup da identidade de assinatura.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -80,13 +80,19 @@ if [[ -f "$SIGN_KEYCHAIN" ]] && security find-identity -v -p codesigning "$SIGN_
     security unlock-keychain -p "$SIGN_KC_PASS" "$SIGN_KEYCHAIN"
     codesign --force --sign "$IDENTITY" --keychain "$SIGN_KEYCHAIN" --identifier "$BUNDLE_ID" "$OUT"
     echo "    identidade estável: $IDENTITY"
-else
-    echo "    AVISO: nenhuma identidade válida \"$IDENTITY\" — assinando ad-hoc (-s -) com requisito fixo." >&2
-    echo "           A permissão de Acessibilidade pode ser pedida de novo a cada rebuild." >&2
-    echo "           Para a identidade estável (UMA vez, num Terminal interativo — pede senha/Touch ID):" >&2
-    echo "               \"$ROOT/Scripts/make-signing-cert.sh\" --trust && \"$ROOT/Scripts/build-app.sh\"" >&2
-    echo "           Depois: conceda Acessibilidade ao Clip UMA vez; os próximos rebuilds mantêm a permissão." >&2
+elif [[ "${CLIP_ALLOW_ADHOC:-0}" == "1" ]]; then
+    echo "    AVISO: CLIP_ALLOW_ADHOC=1 — assinando ad-hoc (-s -). Esta build NÃO preserva as permissões (Acessibilidade," >&2
+    echo "           Colar de outros apps) já concedidas ao Clip instalado; use só para teste descartável, sem instalar." >&2
     codesign --force --sign - --identifier "$BUNDLE_ID" -r="designated => identifier \"$BUNDLE_ID\"" "$OUT"
+else
+    # NUNCA cria nem troca a identidade sozinho: um certificado novo = identidade nova = TCC pede tudo de novo.
+    echo "ERRO: identidade de assinatura \"$IDENTITY\" não encontrada/válida em $SIGN_KEYCHAIN." >&2
+    echo "      O build PAROU de propósito (nada foi assinado nem instalado). Este script não gera certificado." >&2
+    echo "      - Se o certificado existe mas não está confiado:  Scripts/make-signing-cert.sh --status  /  --trust" >&2
+    echo "      - Se você tem o backup (.p12): importe-o (veja README › Backup da identidade de assinatura)." >&2
+    echo "      - Só se for MESMO uma instalação nova/descartável: Scripts/make-signing-cert.sh --create" >&2
+    echo "      - Build de teste sem instalar:  CLIP_ALLOW_ADHOC=1 Scripts/build-app.sh --no-install" >&2
+    exit 3
 fi
 codesign --verify --strict --verbose=1 "$OUT" 2>&1 | sed 's/^/    /'
 codesign -dr - "$OUT" 2>&1 | grep -i designated | sed 's/^/    /'

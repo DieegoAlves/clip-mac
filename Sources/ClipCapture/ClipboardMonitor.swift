@@ -37,6 +37,8 @@ public final class ClipboardMonitor: @unchecked Sendable {
     private let stateLock = NSLock()
     private var _paused = false
     private var _running = false
+    private var _accessBlocked = false
+    private var _onAccessChange: (@Sendable (Bool) -> Void)?
 
     public init(
         pasteboard: PasteboardReading = SystemPasteboard(), pipeline: CapturePipeline,
@@ -65,6 +67,18 @@ public final class ClipboardMonitor: @unchecked Sendable {
     public var isPaused: Bool { stateLock.lock(); defer { stateLock.unlock() }; return _paused }
     public var isRunning: Bool { stateLock.lock(); defer { stateLock.unlock() }; return _running }
 
+    /// `true` enquanto o macOS nega/pergunta o acesso ao pasteboard: o monitor fica parado (sem timer, sem leitura).
+    public var isAccessBlocked: Bool { stateLock.lock(); defer { stateLock.unlock() }; return _accessBlocked }
+
+    /// Chamado (em fila interna) quando o bloqueio muda; o parâmetro é o novo `isAccessBlocked`.
+    public var onAccessChange: (@Sendable (Bool) -> Void)? {
+        get { stateLock.lock(); defer { stateLock.unlock() }; return _onAccessChange }
+        set { stateLock.lock(); _onAccessChange = newValue; stateLock.unlock() }
+    }
+
+    /// Reavalia a permissão (leitura de uma propriedade). Chamar ao ativar o app / abrir o menu.
+    public func refreshAccess() { queue.async { [self] in evaluateAccess() } }
+
     // MARK: - Controle
 
     public func start() {
@@ -73,7 +87,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
             // Itens já no clipboard ao criar o monitor não são capturados (`lastChangeCount` vem do init).
             lastActivity = Date()
             installObservers()
-            reconcile()
+            evaluateAccess(reconcileAlways: true)
         }
     }
 
@@ -116,13 +130,28 @@ public final class ClipboardMonitor: @unchecked Sendable {
     // MARK: - Timer (queue)
 
     private func reconcile() {
-        let shouldRun = isRunning && !isPaused && !systemSuspended
+        let shouldRun = isRunning && !isPaused && !systemSuspended && !isAccessBlocked
         if shouldRun {
             if timer == nil { scheduleTimer(interval: desiredInterval()) }
             tick() // pega qualquer mudança ocorrida durante uma suspensão do sistema
         } else {
             cancelTimer()
         }
+    }
+
+    /// Na queue. Ao liberar, descarta o que mudou enquanto bloqueado (como em `resume`).
+    private func evaluateAccess(reconcileAlways: Bool = false) {
+        let blocked = !PasteboardAccessPolicy.shouldMonitor(pasteboard.access)
+        stateLock.lock()
+        let changed = _accessBlocked != blocked
+        _accessBlocked = blocked
+        let callback = _onAccessChange
+        stateLock.unlock()
+        if changed {
+            if !blocked { lastChangeCount = pasteboard.changeCount; lastActivity = Date() }
+            callback?(blocked)
+        }
+        if changed || reconcileAlways { reconcile() }
     }
 
     private func desiredInterval() -> TimeInterval {
@@ -171,7 +200,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
                 return
             }
             processPending = false
-            if !isRunning || isPaused { return }
+            if !isRunning || isPaused || isAccessBlocked { return }
             if ownWrites.contains(cc) { return } // escrita própria chegou durante o debounce
             let outcome = pipeline.process(pasteboard, source: detectedSource)
             onOutcome(outcome)
@@ -204,7 +233,7 @@ public final class ClipboardMonitor: @unchecked Sendable {
         for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification, NSWorkspace.didWakeNotification] {
             add(ws, name) { $0.systemSuspended = false; $0.reconcile() }
         }
-        add(ws, NSWorkspace.didActivateApplicationNotification) { $0.noteActivity() }
+        add(ws, NSWorkspace.didActivateApplicationNotification) { $0.noteActivity(); $0.evaluateAccess() }
         add(nc, .NSProcessInfoPowerStateDidChange) { m in
             m.lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
             if m.timer != nil { m.scheduleTimer(interval: m.desiredInterval()) }

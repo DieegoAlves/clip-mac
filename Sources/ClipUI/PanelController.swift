@@ -193,7 +193,7 @@ public final class PanelController: NSObject, PanelContentDelegate {
         accessibilityGuideShown = true
         let alert = NSAlert()
         alert.messageText = "Copiado — aperte ⌘V para colar"
-        alert.informativeText = "Para o Clip colar sozinho no app da frente, conceda a permissão de Acessibilidade: Ajustes do Sistema › Privacidade e Segurança › Acessibilidade › ative “Clip”. Depois de ativar, não precisa reiniciar o app."
+        alert.informativeText = AccessibilityPermission.guideText
         alert.addButton(withTitle: "Conceder permissão…")
         alert.addButton(withTitle: "Agora não")
         let previous = previousApp

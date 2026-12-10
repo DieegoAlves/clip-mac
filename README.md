@@ -74,7 +74,7 @@ cd clip-mac
 export DEVELOPER_DIR=/Library/Developer/CommandLineTools
 
 # 4. (1×, num Terminal interativo) identidade de assinatura estável
-Scripts/make-signing-cert.sh            # cria o certificado autoassinado "Clip Local Signing" num chaveiro dedicado
+Scripts/make-signing-cert.sh --create   # SÓ na 1ª vez: cria o certificado autoassinado "Clip Local Signing" (chaveiro dedicado)
 Scripts/make-signing-cert.sh --trust    # marca como confiável (abre o diálogo de senha/Touch ID do macOS)
 Scripts/make-signing-cert.sh --status   # deve dizer: existe e é VÁLIDA
 
@@ -85,7 +85,24 @@ open ~/Applications/Clip.app
 
 - `Scripts/build-app.sh --no-install` só gera `build/Clip.app`; `--system` instala em `/Applications`.
 - **Por que a identidade (passo 4)?** Com a mesma assinatura em todo build, a permissão de Acessibilidade sobrevive a recompilações.
-  Se pular o passo 4 o app ainda é gerado (assinatura *ad-hoc*), mas o macOS pode pedir a permissão de novo a cada build.
+  Sem a identidade o `build-app.sh` **para** (código 3) em vez de assinar *ad-hoc* ou gerar outro certificado — trocar a identidade
+  faz o macOS pedir de novo Acessibilidade e "Colar de outros apps". Só para um teste descartável: `CLIP_ALLOW_ADHOC=1 Scripts/build-app.sh --no-install`.
+- **Backup da identidade de assinatura** (faça uma vez, e guarde **fora** do repositório — o `.p12` contém a chave privada; nunca o commite):
+  ```bash
+  security export -k ~/Library/Keychains/clip-signing.keychain-db -t identities -f pkcs12 -o ~/Documents/clip-signing-backup.p12
+  # (pede uma senha para o .p12 — guarde-a no seu gerenciador de senhas)
+  # restaurar num Mac novo:
+  security create-keychain -p clip-local-signing ~/Library/Keychains/clip-signing.keychain-db
+  security import ~/Documents/clip-signing-backup.p12 -k ~/Library/Keychains/clip-signing.keychain-db -T /usr/bin/codesign
+  Scripts/make-signing-cert.sh --trust && Scripts/make-signing-cert.sh --status
+  ```
+  Com a mesma identidade restaurada, as permissões já concedidas ao Clip continuam valendo.
+- **macOS 27.3 e a permissão de colar:** o 27.3 dividiu o painel em "Proteção de Sistema e de Apps" e "Acessibilidade". Ainda **não há URL
+  confirmada** para o painel novo nem confirmação de em qual lista o Clip (que cola via ⌘V sintético) aparecerá; a partir do 27.3 o Clip abre
+  *Privacidade e Segurança* (raiz). Se o colar automático falhar, o Clip só **copia** e pede ⌘V — nada trava. *(Não testado no 27.3: o Mac de
+  desenvolvimento está no 27.2.1.)*
+- **Área de transferência no macOS 15.4+/27:** se o sistema estiver em "perguntar" ou "negar" para o Clip, o monitor **para de ler** (sem custo de CPU) e o
+  menu da barra mostra "Clip não consegue ler a área de transferência — abrir Ajustes". Ao voltar a ser permitido (basta trocar de app ou abrir o menu) a captura retoma sozinha.
 - Rodar os testes: `swift test` (89 testes, swift-testing — não precisa de Xcode).
 - Guia de verificação manual completo: [`docs/MANUAL-TEST-F2.md`](docs/MANUAL-TEST-F2.md).
 
@@ -166,7 +183,7 @@ Os mesmos ajustes funcionam via `defaults`, por exemplo:
 | **⇧⌘V não faz nada** | O atalho pode estar em conflito com outro app: troque em Ajustes… › Atalho. Confirme que o Clip está rodando (ícone na barra). |
 | **`You have not agreed to the Xcode license`** ao compilar | `export DEVELOPER_DIR=/Library/Developer/CommandLineTools` (o `build-app.sh` já tenta isso sozinho) — ou `sudo xcodebuild -license accept` se tiver o Xcode. |
 | **`swift: command not found`** | `xcode-select --install` (Command Line Tools com Swift 6). |
-| **`Clip Local Signing: no identity found`** / aviso de assinatura *ad-hoc* | Rode `Scripts/make-signing-cert.sh --trust` (Terminal interativo) e depois `Scripts/make-signing-cert.sh --status` e `Scripts/build-app.sh`. |
+| **`ERRO: identidade de assinatura "Clip Local Signing" não encontrada`** (build para) | Tem backup `.p12`? Restaure (seção Backup acima). Existe mas não confiada? `Scripts/make-signing-cert.sh --trust` (Terminal interativo). Instalação nova? `--create` e depois `--trust`. Em seguida `Scripts/make-signing-cert.sh --status` e `Scripts/make-signing-cert.sh --status` e `Scripts/build-app.sh`. |
 | Um item não foi capturado | Verifique: captura pausada? Tipo desligado nos Ajustes? App na lista de ignorados? Conteúdo marcado como confidencial? |
 
 ## Comandos de desenvolvimento

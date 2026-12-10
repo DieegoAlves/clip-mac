@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let countItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let pauseItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let openItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let accessWarnItem = NSMenuItem(title: "⚠︎ Clip não consegue ler a área de transferência — abrir Ajustes", action: nil, keyEquivalent: "")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Instância única: uma segunda cópia só abriria o mesmo banco em paralelo.
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             itemCount: { [weak self] in (try? self?.repository.count()) ?? 0 }
         ))
 
+        monitor.onAccessChange = { [weak self] _ in DispatchQueue.main.async { MainActor.assumeIsolated { self?.refreshState() } } }
         buildStatusItem()
         monitor.start()
         if !registerHotKey(store.shortcut) {
@@ -153,6 +155,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settings.target = self
         let quit = NSMenuItem(title: "Sair do Clip", action: #selector(quit), keyEquivalent: "q")
         quit.target = self
+        accessWarnItem.target = self
+        accessWarnItem.action = #selector(openPasteboardSettings)
+        menu.addItem(accessWarnItem)
         menu.addItem(openItem)
         menu.addItem(newBoard)
         menu.addItem(.separator())
@@ -173,6 +178,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let n = (try? repository.count()) ?? 0
         countItem.title = n == 1 ? "1 item no histórico" : "\(n) itens no histórico"
         openItem.title = "Abrir painel (\(hotKey.registered?.displayString ?? store.shortcut.displayString))"
+        monitor?.refreshAccess()
+        accessWarnItem.isHidden = !(monitor?.isAccessBlocked ?? false)
         let paused = monitor?.isPaused ?? false
         pauseItem.title = paused ? "Retomar captura" : "Pausar captura"
         let symbol = paused ? "pause.circle" : "paperclip"
@@ -185,5 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func newPinboard() { panel.createPinboardFlow(pinning: nil) }
     @objc private func openSettings() { settingsWindow.show() }
     @objc private func togglePause() { setPaused(!monitor.isPaused) }
+    /// Painel "Colar de outros apps" (Privacidade e Segurança); sem âncora confirmada, abre a raiz de Privacidade e Segurança.
+    @objc private func openPasteboardSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security")!)
+    }
     @objc private func quit() { NSApp.terminate(nil) }
 }

@@ -9,7 +9,9 @@
 # senha fixa e não secreta: protege só uma chave descartável que assina builds locais). Assim o
 # codesign roda sem diálogo de permissão e o chaveiro de login não é tocado.
 #
-#   Scripts/make-signing-cert.sh            # cria se não existir
+#   Scripts/make-signing-cert.sh --create   # cria SÓ se não existir (explícito: gerar outro certificado troca a
+#                                           #   identidade e o macOS pede Acessibilidade/Colar de outros apps de novo)
+#   Scripts/make-signing-cert.sh            # sem flag: não cria nada, só mostra o estado
 #   Scripts/make-signing-cert.sh --status   # diz se a identidade existe e se já é VÁLIDA (confiada); não muda nada
 #   Scripts/make-signing-cert.sh --trust    # + marca "Confiar sempre" para Assinatura de Código
 #                                           #   (ABRE o diálogo de senha/Touch ID do macOS — só interativo)
@@ -18,16 +20,18 @@
 # IMPORTANTE: o codesign só aceita identidade "válida", e uma autoassinada só é válida depois de
 # confiada. Sem --trust o certificado existe mas o build-app.sh cai para ad-hoc com requisito fixo.
 #
-# Backup (opcional): `security export -k <chaveiro> -t identities -f pkcs12 -o clip.p12` e guardar
-# fora do repo. Se perder a identidade, basta recriar e conceder Acessibilidade de novo.
+# Backup: veja README › "Backup da identidade de assinatura" (exportar .p12 manualmente, FORA do repo; este
+# script nunca exporta a chave privada). Se perder a identidade, recriar com --create troca a identidade
+# e é preciso conceder as permissões de novo.
 set -euo pipefail
 
 NAME="${CLIP_SIGN_IDENTITY:-Clip Local Signing}"
 KEYCHAIN="${CLIP_KEYCHAIN:-$HOME/Library/Keychains/clip-signing.keychain-db}"
 KC_PASS="clip-local-signing"
 DAYS=3650
-WANT_TRUST=0
+WANT_TRUST=0; WANT_CREATE=0
 [[ "${1:-}" == "--trust" ]] && WANT_TRUST=1
+[[ "${1:-}" == "--create" ]] && WANT_CREATE=1
 
 if [[ "${1:-}" == "--status" ]]; then
     if [[ ! -f "$KEYCHAIN" ]] || ! security find-identity -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "\"$NAME\""; then
@@ -57,6 +61,12 @@ if [[ -f "$KEYCHAIN" ]] && security find-identity -p codesigning "$KEYCHAIN" 2>/
     exit 0
 fi
 
+if [[ $WANT_CREATE -eq 0 ]]; then
+    echo "identidade \"$NAME\" NÃO existe em $KEYCHAIN e NÃO será criada sem pedido explícito." >&2
+    echo "  Tem backup (.p12)? Importe-o (README › Backup da identidade de assinatura) em vez de criar outra." >&2
+    echo "  Instalação nova/descartável? Rode:  $0 --create   (depois:  $0 --trust)" >&2
+    exit 3
+fi
 command -v openssl >/dev/null || { echo "openssl não encontrado" >&2; exit 1; }
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT

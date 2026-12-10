@@ -123,3 +123,14 @@ struct HotKeyTests {
         #expect(m.registered == nil)
     }
 }
+
+import AppKit
+@Suite("Acessibilidade — painel de Ajustes por versão do macOS")
+struct AccessibilitySettingsURLTests {
+    @Test func usesDirectAnchorBefore273AndSecurityRootFrom273() {
+        let pre = AccessibilityPermission.settingsURL(for: OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 1))
+        let post = AccessibilityPermission.settingsURL(for: OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
+        #expect(pre.absoluteString.hasSuffix("Privacy_Accessibility"))
+        #expect(post.absoluteString == "x-apple.systempreferences:com.apple.preference.security")
+    }
+}

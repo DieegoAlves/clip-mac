@@ -9,6 +9,12 @@ public protocol PasteboardReading: Sendable {
     func currentTypes() -> [String]
     /// Todas as representações de todos os itens, na ordem original, bytes brutos.
     func readRepresentations() -> [RawRepresentation]
+    /// Permissão de leitura (macOS 15.4+). Barato, não lê conteúdo nem dispara alerta.
+    var access: PasteboardAccess { get }
+}
+
+public extension PasteboardReading {
+    var access: PasteboardAccess { .allowed }
 }
 
 public struct SystemPasteboard: PasteboardReading, @unchecked Sendable {
@@ -17,6 +23,15 @@ public struct SystemPasteboard: PasteboardReading, @unchecked Sendable {
     public init(_ pasteboard: NSPasteboard = .general) { self.pasteboard = pasteboard }
 
     public var changeCount: Int { pasteboard.changeCount }
+
+    public var access: PasteboardAccess {
+        guard #available(macOS 15.4, *) else { return .allowed }
+        switch pasteboard.accessBehavior {
+        case .ask: return .ask
+        case .alwaysDeny: return .denied
+        default: return .allowed // .default, .alwaysAllow (e casos futuros: não bloquear por palpite)
+        }
+    }
 
     public func currentTypes() -> [String] {
         var seen = Set<String>()
